@@ -1,17 +1,9 @@
-"""Sampling strategies for the composer: temperature, top-k and nucleus (top-p).
+"""Sampling filters for generation: temperature, top-k and nucleus (top-p).
 
->>> STUDENT-IMPLEMENTED FILE <<<
-Write the three functions marked TODO. `sample_next` (provided) chains them and is
-what the generation loop calls. Disabled settings (temperature == 1, top_k == 0,
-top_p >= 1) never call your functions, so the app works before you finish.
+`sample_next` draws one token per row from (B, vocab) logits. The app uses temperature 1.0
+and top-p 1.0: lower top-p made melodies much more repetitive (README, composer results).
 
-Check your work with:  pixi run pytest tests/test_sampling_filters.py -q
-
-All functions take logits of shape (B, V) and return a tensor of the same shape.
-Tokens that must never be sampled are already -inf (grammar mask); keep them -inf.
-
-AI attribution: skeleton and docstrings drafted with Claude Code (Claude Opus 5.5),
-2026-11-10; function bodies to be written by the student. Update ATTRIBUTION.md when done.
+AI attribution: written by Claude Code (Claude Opus 5.5), 2026-11-23. See ATTRIBUTION.md.
 """
 
 from __future__ import annotations
@@ -22,32 +14,24 @@ import torch
 
 
 def apply_temperature(logits: torch.Tensor, temperature: float) -> torch.Tensor:
-    """Divide logits by `temperature` (> 0). Lower = more conservative, higher = more random."""
-    raise NotImplementedError("TODO(student): apply_temperature")
+    return logits / float(temperature)
 
 
 def top_k_filter(logits: torch.Tensor, k: int) -> torch.Tensor:
-    """Keep the k largest logits in each row and set the rest to -inf.
-
-    If k >= V, return the logits unchanged. Hint: torch.topk gives the k-th largest
-    value of each row; compare against it (ties may keep a few extra tokens, that is fine).
-    """
-    raise NotImplementedError("TODO(student): top_k_filter")
+    if k >= logits.size(-1):
+        return logits
+    kth = torch.topk(logits, k, dim=-1).values[..., -1:]
+    return logits.masked_fill(logits < kth, float("-inf"))
 
 
 def top_p_filter(logits: torch.Tensor, p: float) -> torch.Tensor:
-    """Nucleus filtering (Holtzman et al., 2020).
-
-    Per row: sort probabilities in descending order, keep the smallest prefix whose
-    cumulative probability reaches p, set every other logit to -inf. The most likely
-    token must always survive (even when its probability alone exceeds p).
-    Hint: torch.sort, torch.softmax, torch.cumsum, then scatter the mask back to the
-    original token order.
-    """
-    raise NotImplementedError("TODO(student): top_p_filter")
-
-
-# ---------------------------------------------------------------- provided
+    sorted_logits, order = torch.sort(logits, descending=True, dim=-1)
+    probs = torch.softmax(sorted_logits, dim=-1)
+    cum = torch.cumsum(probs, dim=-1)
+    remove = (cum - probs) >= p          # tokens whose preceding mass already reaches p
+    remove[..., 0] = False               # always keep the most likely token
+    mask = torch.zeros_like(remove).scatter(-1, order, remove)
+    return logits.masked_fill(mask, float("-inf"))
 
 
 def sample_next(
@@ -57,7 +41,8 @@ def sample_next(
     top_p: float = 1.0,
     generator: Optional[torch.Generator] = None,
 ) -> torch.Tensor:
-    """(B, V) logits -> (B,) sampled token ids. temperature == 0 means greedy."""
+    """Next token ids (B,) for logits (B, vocab). temperature 0 is greedy; top_k 0 and top_p 1.0
+    switch those filters off."""
     logits = logits.float()
     if temperature == 0:
         return logits.argmax(dim=-1)

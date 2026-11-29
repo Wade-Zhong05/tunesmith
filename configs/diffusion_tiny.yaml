@@ -28,4 +28,4 @@ train:
   write_samples: true
 
 augment: {transpose_range: [-2, 2], transpose_prob: 0.5, attr_dropout: 0.15, uncond_prob: 0.1}
-sample: {steps: 4, cfg_scale: 2.0, threshold: 0.5}
+sample: {steps: 4, eta: 1.0, cfg_scale: 2.0, threshold: 0.5}

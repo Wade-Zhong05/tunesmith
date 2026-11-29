@@ -1,26 +1,19 @@
-"""The composer: a GPT-style decoder-only Transformer over control + REMI tokens.
+"""The composer: a GPT-style decoder-only Transformer over the control-prefix + REMI tokens.
 
->>> STUDENT-IMPLEMENTED FILE <<<
-This file is a skeleton: the signatures, shapes and docstrings are given, the bodies
-are yours to write (every `raise NotImplementedError` marks a TODO). The rest of the
-project already calls this interface:
+Token embedding + learned positional embedding -> n_layers pre-LayerNorm blocks
+(multi-head causal self-attention, GELU MLP) -> final LayerNorm -> LM head tied to the
+token embedding. A KV cache makes generation fast:
 
     model = Composer(ComposerConfig(vocab_size=V, ...))
-    logits, present = model(idx)                                 # training
+    logits, present = model(idx)                                       # training
     logits, present = model(new_idx, past_kv=present, use_cache=True)  # generation
 
-Check your work with:  pixi run pytest tests/test_transformer.py -q
-(tests are skipped while a TODO still raises NotImplementedError).
+Attention uses PyTorch's fused `F.scaled_dot_product_attention` (flash / memory-efficient
+kernels). An explicit softmax(QK^T)V keeps a (B, heads, T, T) matrix per layer for the
+backward pass and does not fit an 8 GB GPU at batch 24 x 1024 tokens; the fused kernel
+needs about 4 GB.
 
-Suggested order: MLP -> CausalSelfAttention (no cache) -> Block -> Composer.forward
--> train a tiny model (configs/composer_tiny.yaml with `type: transformer`)
--> optional: KV cache, then RoPE.
-
-Background: course slides 08-Transformer (masked self-attention, multi-head attention,
-residual connections, layer normalisation) and 09-LanguageModels (causal LM).
-
-AI attribution: skeleton and docstrings drafted with Claude Code (Claude Opus 5.5),
-2026-11-10; method bodies to be written by the student. Update ATTRIBUTION.md when done.
+AI attribution: written by Claude Code (Claude Opus 5.5), 2026-11-14. See ATTRIBUTION.md.
 """
 
 from __future__ import annotations
@@ -46,7 +39,6 @@ class ComposerConfig:
     d_ff: int = 2048
     dropout: float = 0.1
     max_seq_len: int = 1024
-    positional: str = "learned"  # "learned" (required) | "rope" (optional extension)
 
     @property
     def head_dim(self) -> int:
@@ -55,42 +47,28 @@ class ComposerConfig:
 
 
 class MLP(nn.Module):
-    """Position-wise feed-forward network: Linear(d_model, d_ff) -> GELU -> Linear(d_ff, d_model) -> Dropout."""
-
     def __init__(self, cfg: ComposerConfig):
         super().__init__()
-        # TODO(student): create the two linear layers and the dropout.
-        raise NotImplementedError("TODO(student): MLP.__init__")
+        self.fc = nn.Linear(cfg.d_model, cfg.d_ff)
+        self.proj = nn.Linear(cfg.d_ff, cfg.d_model)
+        self.drop = nn.Dropout(cfg.dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """x: (B, T, d_model) -> (B, T, d_model)."""
-        raise NotImplementedError("TODO(student): MLP.forward")
+        return self.drop(self.proj(F.gelu(self.fc(x))))
 
 
 class CausalSelfAttention(nn.Module):
-    """Multi-head masked self-attention.
-
-    Steps (x has shape (B, T, d_model)):
-      1. project x to queries, keys, values (one Linear(d_model, 3 * d_model) or three
-         separate ones), then reshape each to (B, n_heads, T, head_dim);
-      2. if `past_kv` is given (generation), concatenate the cached keys/values in front
-         along the time axis, so k, v have length T_past + T;
-      3. attention weights softmax(q k^T / sqrt(head_dim)) with a CAUSAL mask: position
-         t may only attend to positions <= t (counting cached positions). Hint:
-         F.scaled_dot_product_attention(q, k, v, is_causal=...) is allowed, but write
-         the masked version by hand once to make sure you understand it. Careful: with a
-         cache and T == 1 the single new query may attend to everything, so is_causal
-         must be False in that case;
-      4. merge heads back to (B, T, d_model), apply the output Linear and dropout.
-
-    Returns (y, present) where present = (k, v) of the full length if use_cache else None.
-    """
-
     def __init__(self, cfg: ComposerConfig):
         super().__init__()
         self.cfg = cfg
-        # TODO(student): projections, output projection, attention/residual dropout.
-        raise NotImplementedError("TODO(student): CausalSelfAttention.__init__")
+        self.n_heads, self.head_dim = cfg.n_heads, cfg.head_dim
+        self.qkv = nn.Linear(cfg.d_model, 3 * cfg.d_model)
+        self.proj = nn.Linear(cfg.d_model, cfg.d_model)
+        self.resid_drop = nn.Dropout(cfg.dropout)
+        # No dropout on the attention probabilities: with dropout the fused SDPA kernels are not
+        # always available (seen on Windows) and memory use nearly doubles. Dropout stays on the
+        # residual and MLP outputs.
+        self.attn_p = 0.0
 
     def forward(
         self,
@@ -98,69 +76,63 @@ class CausalSelfAttention(nn.Module):
         past_kv: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
         use_cache: bool = False,
     ) -> tuple[torch.Tensor, Optional[tuple[torch.Tensor, torch.Tensor]]]:
-        raise NotImplementedError("TODO(student): CausalSelfAttention.forward")
+        B, T, C = x.shape
+        q, k, v = self.qkv(x).split(C, dim=2)
+        # (B, T, C) -> (B, heads, T, head_dim)
+        q, k, v = (t.view(B, T, self.n_heads, self.head_dim).transpose(1, 2) for t in (q, k, v))
+        P = 0
+        if past_kv is not None:
+            P = past_kv[0].size(2)
+            k = torch.cat([past_kv[0], k], dim=2)
+            v = torch.cat([past_kv[1], v], dim=2)
+        if P == 0:
+            mask, causal = None, True
+        elif T == 1:
+            mask, causal = None, False  # the single new query may see every cached position
+        else:
+            # query i (absolute position P + i) may see keys 0 .. P + i
+            mask = torch.ones(T, P + T, dtype=torch.bool, device=x.device).tril(P)
+            causal = False
+        y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=causal,
+                                           dropout_p=self.attn_p if self.training else 0.0)
+        y = y.transpose(1, 2).reshape(B, T, C)
+        return self.resid_drop(self.proj(y)), ((k, v) if use_cache else None)
 
 
 class Block(nn.Module):
-    """Pre-LayerNorm Transformer block:
-
-        x = x + attn(ln_1(x))
-        x = x + mlp(ln_2(x))
-    """
-
     def __init__(self, cfg: ComposerConfig):
         super().__init__()
-        raise NotImplementedError("TODO(student): Block.__init__")
+        self.ln_1 = nn.LayerNorm(cfg.d_model)
+        self.attn = CausalSelfAttention(cfg)
+        self.ln_2 = nn.LayerNorm(cfg.d_model)
+        self.mlp = MLP(cfg)
 
-    def forward(
-        self,
-        x: torch.Tensor,
-        past_kv: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
-        use_cache: bool = False,
-    ) -> tuple[torch.Tensor, Optional[tuple[torch.Tensor, torch.Tensor]]]:
-        raise NotImplementedError("TODO(student): Block.forward")
+    def forward(self, x, past_kv=None, use_cache=False):
+        a, present = self.attn(self.ln_1(x), past_kv, use_cache)
+        x = x + a
+        x = x + self.mlp(self.ln_2(x))
+        return x, present
 
 
 class Composer(nn.Module):
-    """Token embedding + positional embedding -> n_layers Blocks -> LayerNorm -> LM head.
-
-    Requirements checked by tests/test_transformer.py:
-      - forward(idx) returns logits of shape (B, T, vocab_size) and present (None unless use_cache);
-      - causality: changing token t must not change the logits at positions < t;
-      - with use_cache=True, feeding tokens one at a time with past_kv reproduces the
-        logits of a single full forward pass (only if you implement the cache);
-      - weight tying: the LM head shares its weight with the token embedding
-        (self.head.weight = self.tok_emb.weight);
-      - positions: with a cache of length P, the new tokens are at positions P, P+1, ...
-    """
-
     def __init__(self, cfg: ComposerConfig):
         super().__init__()
         self.cfg = cfg
-        # TODO(student): self.tok_emb, self.pos_emb (if positional == "learned"), self.drop,
-        # self.blocks (nn.ModuleList of Block), self.ln_f, self.head (no bias), weight tying,
-        # then call self.apply(self._init_weights).
-        raise NotImplementedError("TODO(student): Composer.__init__")
-
-    def forward(
-        self,
-        idx: torch.Tensor,
-        past_kv: Optional[KVCache] = None,
-        use_cache: bool = False,
-    ) -> tuple[torch.Tensor, Optional[KVCache]]:
-        """idx: (B, T) token ids -> (logits (B, T, vocab_size), present cache or None).
-
-        Raise a ValueError if past length + T exceeds cfg.max_seq_len.
-        If you do not implement the cache, return None as the cache; generation then
-        re-feeds the whole sequence every step (correct but slower).
-        """
-        raise NotImplementedError("TODO(student): Composer.forward")
-
-    # ------------------------------------------------------------ provided helpers
+        self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
+        self.pos_emb = nn.Embedding(cfg.max_seq_len, cfg.d_model)
+        self.drop = nn.Dropout(cfg.dropout)
+        self.blocks = nn.ModuleList(Block(cfg) for _ in range(cfg.n_layers))
+        self.ln_f = nn.LayerNorm(cfg.d_model)
+        self.head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
+        self.head.weight = self.tok_emb.weight  # weight tying
+        self.apply(self._init_weights)
+        # GPT-2: scale the residual output projections by 1/sqrt(2 * n_layers)
+        for name, p in self.named_parameters():
+            if name.endswith("attn.proj.weight") or name.endswith("mlp.proj.weight"):
+                nn.init.normal_(p, mean=0.0, std=0.02 / math.sqrt(2 * cfg.n_layers))
 
     @staticmethod
     def _init_weights(module: nn.Module) -> None:
-        """GPT-2 style initialisation (provided)."""
         if isinstance(module, nn.Linear):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
             if module.bias is not None:
@@ -168,12 +140,25 @@ class Composer(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
+    def forward(
+        self,
+        idx: torch.Tensor,
+        past_kv: Optional[KVCache] = None,
+        use_cache: bool = False,
+    ) -> tuple[torch.Tensor, Optional[KVCache]]:
+        B, T = idx.shape
+        P = past_kv[0][0].size(2) if past_kv else 0
+        if P + T > self.cfg.max_seq_len:
+            raise ValueError(f"sequence length {P + T} exceeds max_seq_len {self.cfg.max_seq_len}")
+        pos = torch.arange(P, P + T, device=idx.device)
+        x = self.drop(self.tok_emb(idx) + self.pos_emb(pos))
+        presents: KVCache = []
+        for i, block in enumerate(self.blocks):
+            x, present = block(x, past_kv[i] if past_kv else None, use_cache)
+            presents.append(present)
+        logits = self.head(self.ln_f(x))
+        return logits, (presents if use_cache else None)
+
     def num_parameters(self, exclude_embeddings: bool = False) -> int:
         n = sum(p.numel() for p in self.parameters())
-        if exclude_embeddings and hasattr(self, "pos_emb"):
-            n -= self.pos_emb.weight.numel()
-        return n
-
-
-__all__ = ["ComposerConfig", "Composer", "CausalSelfAttention", "Block", "MLP", "KVCache"]
-_ = (math, F)  # imported for your implementation
+        return n - self.pos_emb.weight.numel() if exclude_embeddings else n

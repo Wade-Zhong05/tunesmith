@@ -1,4 +1,5 @@
 # pip fallback for machines without pixi (Kaggle, Colab, a plain venv on Duke CS OnDemand).
+# AI attribution: OpenAI Codex, 2026-11-28 (MusicXML conversion dependency).
 # The pixi environments in pyproject.toml / pixi.lock are the reference setup.
 # Install the PyTorch build that matches your machine first, e.g.
 #   pip install torch --index-url https://download.pytorch.org/whl/cu126
@@ -18,5 +19,6 @@ accelerate>=1.0
 fastapi>=0.115
 uvicorn>=0.32
 matplotlib>=3.8
+music21>=9,<11
 pytest>=8
 -e .

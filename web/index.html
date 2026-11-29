@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>tunesmith</title>
-  <link rel="stylesheet" href="style.css?v=2026112303">
+  <link rel="stylesheet" href="style.css?v=2026112902">
 </head>
 <body>
   <header class="bar">
@@ -20,7 +20,7 @@
   <main>
     <section class="hero">
       <h1 class="title" aria-label="tunesmith">
-        <span class="staff" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="staff" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><canvas class="strings"></canvas></span>
         <span class="letters" aria-hidden="true"></span>
         <span class="sweep" aria-hidden="true"></span>
       </h1>
@@ -35,7 +35,16 @@
       </div>
       <p class="tries" id="tries"></p>
 
-      <div id="ensemble-controls" class="band" hidden>
+      <div id="model-pick" class="pick" hidden>
+        <div class="band-row">
+          <span class="band-label">Model</span>
+          <div class="switch" id="models" role="radiogroup" aria-label="Model"></div>
+        </div>
+        <p id="model-about" class="note model-about"></p>
+      </div>
+
+      <div id="ensemble-controls" class="band" inert>
+        <div class="band-inner">
         <div class="band-row">
           <span class="band-label">Instruments</span>
           <span id="inst-count" class="note">Leave empty to take them from your description. Up to four; the first one leads.</span>
@@ -48,6 +57,7 @@
             <label><input type="radio" name="drums" value="yes">With drums</label>
             <label><input type="radio" name="drums" value="no">No drums</label>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -108,6 +118,6 @@
   </footer>
 
   <audio id="audio" preload="auto"></audio>
-  <script src="app.js?v=2026112303"></script>
+  <script src="app.js?v=2026112903"></script>
 </body>
 </html>

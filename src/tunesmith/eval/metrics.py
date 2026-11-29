@@ -12,11 +12,13 @@ repetition uses the top line (skyline) so it stays comparable with melody mode.
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10; ensemble metrics
 added 2026-11-22. See ATTRIBUTION.md.
+Sounding-interval and detected-scale metrics: OpenAI Codex, 2026-11-28.
 """
 
 from __future__ import annotations
 
 import math
+import heapq
 from collections import Counter
 from typing import Any, Optional
 
@@ -35,6 +37,37 @@ def repetition_ratio(notes, n: int = 4) -> float:
         return 0.0
     counts = Counter(grams)
     return sum(c for c in counts.values() if c > 1) / len(grams)
+
+
+def harsh_intervals(notes) -> dict[str, Any]:
+    """All unordered sounding pitched pairs at each distinct note onset.
+
+    Endings are removed before attacks at the same tick; sustained notes count.
+    Duplicate pitches across parts count as unison pairs. Zero-pair rates are
+    undefined (None). These intervals are a descriptive proxy, not a quality score.
+    """
+    attacks = {}
+    for t, duration, pitch, _ in notes:
+        if duration > 0:
+            attacks.setdefault(t, []).append((t+duration, int(pitch)%12))
+    active, pcs = [], [0]*12
+    total = semitones = tritones = 0
+    for onset, additions in sorted(attacks.items()):
+        while active and active[0][0] <= onset:
+            _, pc = heapq.heappop(active)
+            pcs[pc] -= 1
+        for end, pc in additions:
+            heapq.heappush(active, (end, pc))
+            pcs[pc] += 1
+        n = len(active)
+        total += n*(n-1)//2
+        semitones += sum(pcs[i]*pcs[(i+1)%12] for i in range(12))
+        tritones += sum(pcs[i]*pcs[i+6] for i in range(6))
+    return {"sounding_pairs": total, "semitone_pairs": semitones, "tritone_pairs": tritones,
+            "harsh_pairs": semitones+tritones,
+            "semitone_interval_rate": semitones/total if total else None,
+            "tritone_interval_rate": tritones/total if total else None,
+            "harsh_interval_rate": (semitones+tritones)/total if total else None}
 
 
 def ensemble_metrics(score: Score, attrs: MusicAttributes) -> dict[str, Any]:
@@ -73,6 +106,7 @@ def music_metrics(score: Score, attrs: MusicAttributes, n_bars: Optional[int] = 
     """`n_bars`: bars the model generated (Bar tokens); default: from the note extent."""
     notes = sorted(score_notes(score))
     m: dict[str, Any] = {"n_notes": len(notes), "valid": len(notes) > 0}
+    m.update(harsh_intervals(notes))
     ts = score.time_signatures[0] if len(score.time_signatures) else None
     num, den = (int(ts.numerator), int(ts.denominator)) if ts else (4, 4)
     bt = bar_ticks(score.tpq, num, den)
@@ -101,6 +135,10 @@ def music_metrics(score: Score, attrs: MusicAttributes, n_bars: Optional[int] = 
     m["empty_bar_rate"] = 1 - len(used_bars) / n_bars
     key, corr = detect_key(notes)
     m["detected_key"] = key
+    m["detected_key_correlation"] = corr
+    if key:
+        detected_scale = key_pitch_classes(key)
+        m["in_scale_detected"] = float(np.mean([p % 12 in detected_scale for p in pitches]))
     if attrs.key:
         m["key_match"] = key == attrs.key
         m["key_match_relative"] = key in (attrs.key, relative_key(attrs.key))
@@ -117,9 +155,15 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Optional[float]]:
     keys = ["valid", "key_match", "key_match_relative", "in_scale", "meter_match", "bars_match",
             "note_density", "pitch_range", "pitch_class_entropy", "repetition", "empty_bar_rate", "n_notes",
             "instrument_precision", "instrument_recall", "instrument_f1", "drums_match", "n_tracks",
-            "polyphony", "track_balance"]
+            "polyphony", "track_balance", "in_scale_detected", "detected_key_correlation",
+            "harsh_interval_rate", "semitone_interval_rate", "tritone_interval_rate"]
     out: dict[str, Optional[float]] = {"n": len(rows)}
     for k in keys:
         vals = [float(r[k]) for r in rows if k in r and r[k] is not None]
         out[k] = float(np.mean(vals)) if vals else None
+    pairs = sum(int(r.get("sounding_pairs", 0)) for r in rows)
+    out["sounding_pairs"] = pairs
+    for name in ("harsh", "semitone", "tritone"):
+        count = sum(int(r.get(f"{name}_pairs", 0)) for r in rows)
+        out[f"{name}_interval_rate_pooled"] = count/pairs if pairs else None
     return out

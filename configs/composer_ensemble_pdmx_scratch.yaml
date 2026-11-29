@@ -1,0 +1,41 @@
+# Capacity comparison: same PDMX/replay data, 6000 updates, effective batch 48.
+# Trained from scratch; compare with the matching scratch control, not only a fine-tuned baseline.
+# AI attribution: OpenAI Codex, 2026-11-28.
+augment:
+  attr_dropout: 0.15
+  transpose_prob: 0.8
+  transpose_range:
+  - -5
+  - 6
+  uncond_prob: 0.1
+data_dir: data/processed/pdmx_ensemble_mixed
+model:
+  d_ff: 2048
+  d_model: 512
+  dropout: 0.1
+  max_seq_len: 2048
+  n_heads: 8
+  n_layers: 8
+  type: transformer
+out_dir: models/composer/ensemble-ref-pdmx-scratch
+train:
+  amp: auto
+  batch_size: 12
+  betas:
+  - 0.9
+  - 0.95
+  early_stop_patience: 8
+  eval_batches: 50
+  eval_every: 250
+  grad_accum: 4
+  grad_clip: 1.0
+  length_bucketing: true
+  log_every: 50
+  lr: 0.0003
+  max_steps: 6000
+  min_lr_ratio: 0.1
+  num_workers: 2
+  save_every: 500
+  seed: 0
+  warmup_steps: 300
+  weight_decay: 0.1

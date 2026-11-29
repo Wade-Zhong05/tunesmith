@@ -112,7 +112,8 @@ def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") 
     device = pick_device(device_name)
     dtype = amp_dtype(str(t_cfg.get("amp", "auto")), device)
     ucfg = UNetConfig(**{**cfg.get("model", {}), "in_channels": spec.channels, "cond_vocab": tok.vocab_size,
-                         "n_fields": len(tok.fields)})
+                         "n_fields": len(tok.fields), "pitch_lo": spec.pitch_lo,
+                         "steps_per_beat": spec.steps_per_beat, "beats_per_bar": spec.beats_per_bar})
     model = RollUNet(ucfg).to(device)
     if spec.frames % model.downsample_factor or spec.n_pitch % model.downsample_factor:
         raise ValueError(f"roll {spec.frames}x{spec.n_pitch} is not divisible by {model.downsample_factor}")

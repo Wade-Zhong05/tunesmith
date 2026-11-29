@@ -22,8 +22,14 @@ Architecture (DDPM / ADM style):
 - Convolutions along the pitch axis are shared across pitches, so a chord shape learnt in
   one key is the same pattern in another; along the time axis, a rhythm is the same
   pattern in any bar.
+- That sharing also hides where a cell is: the first model could not tell C from C# or
+  beat 1 from beat 3, and ignored the requested key (key match 0.05). With `coords: true`
+  fixed coordinate planes are added to the input (CoordConv, Liu et al., 2018): a one-hot
+  pitch class (12), pitch height (1) and the position within the beat and the bar
+  (sin / cos, 4).
 
-AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-23. See ATTRIBUTION.md.
+AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-23; coordinate inputs
+2026-11-29. See ATTRIBUTION.md.
 """
 
 from __future__ import annotations
@@ -48,6 +54,29 @@ class UNetConfig:
     cond_vocab: int = 504
     n_fields: int = 11
     field_dim: int = 64       # embedding size per control token
+    coords: bool = False      # add pitch and beat coordinate planes to the input
+    pitch_lo: int = 20        # MIDI pitch of row 0 (from the roll spec)
+    steps_per_beat: int = 4
+    beats_per_bar: int = 4
+
+
+N_COORDS = 17
+
+
+def coordinate_planes(frames: int, pitches: int, pitch_lo: int, steps_per_beat: int, beats_per_bar: int,
+                      device=None) -> torch.Tensor:
+    """(17, frames, pitches): pitch class one-hot (12), pitch height (1), and sin / cos of the
+    position within the beat and within the bar (4)."""
+    pitch = torch.arange(pitches, device=device) + pitch_lo
+    pc = F.one_hot(pitch % 12, 12).T.float()                                   # (12, P)
+    height = ((pitch.float() - 60.0) / 24.0)[None]                              # (1, P)
+    pitch_planes = torch.cat([pc, height])[:, None, :].expand(-1, frames, -1)
+    t = torch.arange(frames, device=device).float()
+    beat = 2 * math.pi * (t % steps_per_beat) / steps_per_beat
+    bar = 2 * math.pi * (t % (steps_per_beat * beats_per_bar)) / (steps_per_beat * beats_per_bar)
+    time = torch.stack([beat.sin(), beat.cos(), bar.sin(), bar.cos()])          # (4, F)
+    time_planes = time[:, :, None].expand(-1, -1, pitches)
+    return torch.cat([pitch_planes, time_planes])
 
 
 def _norm(ch: int) -> nn.GroupNorm:
@@ -126,7 +155,7 @@ class RollUNet(nn.Module):
         self.cond_emb = nn.Embedding(cfg.cond_vocab, cfg.field_dim)
         self.cond_mlp = nn.Sequential(nn.Linear(cfg.n_fields * cfg.field_dim, emb_dim), nn.SiLU(),
                                       nn.Linear(emb_dim, emb_dim))
-        self.conv_in = nn.Conv2d(cfg.in_channels, base, 3, padding=1)
+        self.conv_in = nn.Conv2d(cfg.in_channels + (N_COORDS if cfg.coords else 0), base, 3, padding=1)
 
         chans = [base * m for m in cfg.mults]
         self.down = nn.ModuleList()
@@ -168,6 +197,10 @@ class RollUNet(nn.Module):
     def forward(self, x: torch.Tensor, t: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
         emb = self.time_mlp(timestep_embedding(t, self.cfg.base))
         emb = emb + self.cond_mlp(self.cond_emb(cond).flatten(1))
+        if self.cfg.coords:
+            planes = coordinate_planes(x.shape[2], x.shape[3], self.cfg.pitch_lo, self.cfg.steps_per_beat,
+                                       self.cfg.beats_per_bar, device=x.device).to(x.dtype)
+            x = torch.cat([x, planes.expand(x.shape[0], -1, -1, -1)], dim=1)
         h = self.conv_in(x)
         hs = [h]
         for blocks in self.down:

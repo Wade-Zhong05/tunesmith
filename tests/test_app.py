@@ -16,7 +16,7 @@ from tunesmith.render.render import render_wav
 def app_config(tmp_path, **kw):
     cfg = load_yaml("configs/app.yaml")
     cfg.update(parser="rules", composer_checkpoint=str(tmp_path / "missing.pt"), fallback_checkpoint=None,
-               fallback_composer="random",
+               composer_checkpoint_cpu=None, ensemble_checkpoint_cpu=None, fallback_composer="random",
                output_dir=str(tmp_path / "out"), device="cpu", rate_limit_per_minute=5, **kw)
     cfg["render"]["soundfont"] = None
     return cfg
@@ -90,6 +90,41 @@ def test_api_ensemble_mode(tmp_path):
     assert legacy.status_code == 200 and legacy.json()["mode"] == "melody"
     health = client.get("/api/health").json()
     assert health["composers"]["ensemble"]["loaded"] is True
+
+
+def test_api_model_choice(tmp_path, tok):
+    import torch
+
+    from tunesmith.model import build_model, save_checkpoint
+
+    mcfg = {"type": "gru", "d_model": 32, "n_layers": 1, "max_seq_len": 1024}
+    torch.manual_seed(0)
+    tiny = tmp_path / "tiny" / "best.pt"
+    save_checkpoint(tiny, build_model(mcfg, tok.vocab_size), mcfg, tok)
+    models = {"melody": [{"id": "tiny", "name": "Tiny", "checkpoint": str(tiny), "about": "a test model"},
+                         {"id": "ghost", "name": "Ghost", "checkpoint": str(tmp_path / "ghost.pt")},
+                         {"id": "painter", "name": "Painter", "checkpoint": [str(tmp_path / "no.pt"), str(tiny)],
+                          "gpu_only": True}],
+              "ensemble": []}
+    cfg = app_config(tmp_path, models=models)
+    cfg["rate_limit_per_minute"] = 30
+    client = TestClient(create_app(cfg))
+
+    listed = {m["id"]: m for m in client.get("/api/options").json()["models"]["melody"]}
+    assert listed["tiny"]["available"] and listed["tiny"]["name"] == "Tiny" and not listed["tiny"]["default"]
+    assert listed["ghost"]["reason"] == "not downloaded" and not listed["ghost"]["available"]
+    assert listed["painter"]["reason"] == "needs a GPU"
+
+    r = client.post("/api/generate", json={"text": "a short flute tune, 8 bars", "n": 1, "seed": 0, "model": "tiny"})
+    assert r.status_code == 200, r.text
+    assert r.json()["model"] == {"id": "tiny", "name": "Tiny"}
+    assert r.json()["pieces"][0]["metrics"]["bars"] == 8
+    default = client.post("/api/generate", json={"text": "a short flute tune", "n": 1}).json()
+    assert default["model"]["id"] is None and "random" in default["model"]["name"]
+
+    for bad in ("ghost", "painter", "nobody"):
+        assert client.post("/api/generate", json={"text": "x", "n": 1, "model": bad}).status_code == 400
+    assert client.post("/api/generate", json={"text": "x", "n": 1, "model": "../x"}).status_code == 422
 
 
 def test_concurrent_health_requests_initialize_models_once(tmp_path, monkeypatch):

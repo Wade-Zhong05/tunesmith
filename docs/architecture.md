@@ -1,5 +1,7 @@
 # Architecture
 
+<!-- AI attribution: OpenAI Codex, 2026-11-28 (PDMX preparation and evaluation additions). -->
+
 ## Pipeline
 
 ```
@@ -25,7 +27,7 @@ alternative.
 | `tokenizer.py` | control tokens plus miditok REMI tokens in one vocabulary (421 melody, 504 band) |
 | `music/` | melody and multi-track window extraction, key finding |
 | `data/` | download, preparation, PyTorch dataset with augmentation |
-| `model/` | Transformer (student), reference Transformer, GRU, sampling filters, constrained generation |
+| `model/` | Transformer, GRU, sampling filters, constrained generation |
 | `diffusion/` | piano-roll encoding, U-Net, DDPM training, DDIM sampling and editing |
 | `understand/` | rule parser, prompts, LM parser, parser data, LoRA training |
 | `train/`, `eval/`, `render/` | training loop, metrics and baselines, audio and piano rolls |
@@ -33,7 +35,7 @@ alternative.
 
 ## Data
 
-All music comes from MidiCaps: 168,385 Lakh MIDI files with LLM-written captions and
+The original composers use MidiCaps: 168,385 Lakh MIDI files with LLM-written captions and
 automatically extracted labels. MidiCaps' own test files form the test split, and 2% of
 the rest (by a hash of the path) the validation split.
 
@@ -56,13 +58,41 @@ The labels are noisy. Keys are computed on whole songs, so real windows match th
 only 40–52% of the time. Mood and genre come from audio classifiers with low confidence.
 The data is also imbalanced: 85% is in 4/4 and 45% is tagged happy.
 
+**PDMX fine-tuning.** Zenodo record 14648209 has 13,187 rated/deduplicated scores.
+Removing 2,916 license conflicts and 5 missing MusicXML files leaves 10,266 readable
+scores. music21 converts them to MIDI without a lead-in delay. Actual measure starts
+and MIDI share the written timeline: repeat signs are not expanded automatically.
+On Linux, a 45-second per-score timeout skips pathological files; conversion errors
+are counted. Worker processes start with spawn and cyclic score graphs are collected.
+Actual measure starts
+define windows; incomplete bars and unsupported meters are excluded. Filters require
+enough notes, at least 85% of onsets on the sixteenth grid, pitches in the existing
+vocabulary, bounded sounding polyphony, and key-profile correlation of at least 0.5.
+Keys are detected per window; agreement with the written key signature is recorded.
+Tempo and instrument labels come from the score. Genre/mood require explicit matching
+tags; absent labels stay null. Composition clusters (`best_path`) share one split:
+90% training, 5% validation, 5% test. A fixed 30% MidiCaps training-window replay mix
+preserves exposure to the original domain. The tokenizer and architecture stay fixed.
+
+**Model size.** An 87M version of the band Transformer (12 layers, width 768) was trained
+three ways on the same data: from scratch on the PDMX mixture, on MidiCaps only, and on
+MidiCaps followed by PDMX fine-tuning, matching the 26.5M runs step for step. The README
+compares all of them.
+
+The sounding-interval metric counts unordered pitched-note pairs at each distinct
+onset, including notes still held from earlier onsets. Pitch-class differences of
+1/11 and 6 are reported separately and together. Both mean piece rates and pooled
+pair rates are available; monophonic excerpts have undefined pair rates. Percussion
+is excluded. Detected-key in-scale rate complements the requested-key measure.
+Chromatic intervals can be intentional, so these statistics require real references
+and listening comparisons.
+
 ## Models
 
 **Composer.** A GPT-style decoder: token and learned position embeddings, 8 pre-norm
 blocks (8 heads, d_model 512, MLP 2048), LM head tied to the embedding. The melody model
-has a 1,024-token context (26.0M parameters), the band model 2,048 (26.5M). The
-student's `transformer.py` and the reference `transformer_ref.py` share one interface and
-one test file.
+has a 1,024-token context (26.0M parameters), the band model 2,048 (26.5M). A KV cache
+makes generation fast (`model/transformer.py`).
 
 Training uses next-token cross-entropy on the music tokens only, with two augmentations:
 transposition by -5 to +6 semitones (the KEY token moves too), and attribute dropout
@@ -110,20 +140,6 @@ only. Before parsing, stretched or slightly misspelt keywords are repaired ("slo
 | Does it fit the description? | optional CLAP text-audio score, blind listening pages |
 
 Scripts: `eval/run_eval.py`, `eval/eval_parser.py`, `eval/listening.py`.
-
-## Student-implemented parts
-
-`model/transformer.py` and `model/sampling_filters.py` are skeletons with TODO markers.
-Their tests skip until each function works:
-
-```bash
-pixi run pytest tests/test_transformer.py tests/test_sampling_filters.py -q -rs
-```
-
-`configs/composer_base.yaml` trains the student Transformer into
-`models/composer/transformer-base/`. To use it, set `composer_checkpoint` to
-`models/composer/transformer-base/best.pt` in `configs/app.yaml`. For band mode, copy
-`configs/composer_ensemble.yaml` and set `type: transformer`.
 
 ## Limitations
 

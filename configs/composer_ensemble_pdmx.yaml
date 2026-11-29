@@ -1,0 +1,41 @@
+# PDMX fine-tuning with 30% MidiCaps training replay.
+# AI attribution: OpenAI Codex, 2026-11-28.
+data_dir: data/processed/pdmx_ensemble_mixed
+out_dir: models/composer/ensemble-ref-pdmx
+model:
+  type: transformer
+  d_model: 512
+  n_layers: 8
+  n_heads: 8
+  d_ff: 2048
+  dropout: 0.1
+  max_seq_len: 2048
+train:
+  batch_size: 12
+  length_bucketing: true
+  grad_accum: 4
+  lr: 0.0001
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  betas:
+  - 0.9
+  - 0.95
+  warmup_steps: 100
+  max_steps: 6000
+  eval_every: 250
+  eval_batches: 50
+  save_every: 500
+  log_every: 50
+  grad_clip: 1.0
+  amp: auto
+  num_workers: 2
+  seed: 0
+  early_stop_patience: 5
+augment:
+  transpose_range:
+  - -5
+  - 6
+  transpose_prob: 0.8
+  attr_dropout: 0.15
+  uncond_prob: 0.1
+init_checkpoint: models/composer/ensemble-ref/best.pt

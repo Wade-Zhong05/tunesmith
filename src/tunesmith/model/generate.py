@@ -18,7 +18,6 @@ added 2026-11-22. See ATTRIBUTION.md.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -28,10 +27,7 @@ import torch
 from ..attributes import INSTRUMENTS, MAX_INSTRUMENTS, MusicAttributes, key_pitch_classes
 from ..tokenizer import (DRUM_PROGRAM, PROGRAM_TO_FAMILY, T_BAR, T_DURATION, T_EOS, T_PITCH, T_PITCHDRUM,
                          T_POSITION, T_PROGRAM, T_SEP, T_TIMESIG, T_VELOCITY, TuneTokenizer)
-from . import sampling_filters_ref
 from .sampling_filters import sample_next
-
-log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -261,22 +257,6 @@ def key_bias_vector(tok: TuneTokenizer, key: Optional[str], strength: float) -> 
     return bias
 
 
-_warned_filters = False
-
-
-def _sample(logits: torch.Tensor, temperature: float, top_k: int, top_p: float,
-            generator: Optional[torch.Generator]) -> torch.Tensor:
-    """The student's sample_next; the reference filters stand in while it is unfinished."""
-    global _warned_filters
-    try:
-        return sample_next(logits, temperature, top_k, top_p, generator)
-    except NotImplementedError as e:
-        if not _warned_filters:
-            log.warning("student sampling filters not implemented yet (%s); using the reference filters", e)
-            _warned_filters = True
-        return sampling_filters_ref.sample_next(logits, temperature, top_k, top_p, generator)
-
-
 @torch.no_grad()
 def generate(
     model: torch.nn.Module,
@@ -334,7 +314,7 @@ def generate(
                 for st in states
             ])
             step_logits = step_logits.masked_fill(~mask, float("-inf"))
-        nxt = _sample(step_logits, temperature, top_k, top_p, gen)
+        nxt = sample_next(step_logits, temperature, top_k, top_p, gen)
         for b, st in enumerate(states):
             tid = tok.pad_id if st.done else int(nxt[b])
             nxt[b] = tid

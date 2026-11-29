@@ -9,6 +9,7 @@ synthesiser, in a random order per row; a button reveals which is which. Output:
 outputs/app/listening/<mode>/index.html (served by the app at /files/listening/<mode>/).
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-23. See ATTRIBUTION.md.
+Before/after checkpoint comparisons: OpenAI Codex, 2026-11-28.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ button:hover {{ background: #e55408; }}
 pieces, in random order, all played through the same synthesiser. Listen, decide which you prefer, then reveal
 which is which.</p>
 <p class="warn" id="warn">The clips cannot be loaded when this file is opened straight from disk. Start the app with
-<code>pixi run app</code> and open <code>http://127.0.0.1:8000/files/listening/{mode}/index.html</code>
+<code>pixi run app</code> and open <code>{page_url}</code>
 (or use the link at the bottom of the tunesmith page).</p>
 <button onclick="document.body.classList.toggle('revealed')">Show or hide which clip is which</button>
 {rows}
@@ -75,47 +76,76 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", default="melody", choices=["melody", "ensemble"])
     ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--compare-checkpoint", help="Compare this fine-tuned checkpoint with --checkpoint and real data")
+    ap.add_argument("--out-dir", help="Output directory; use outputs/app/listening/... to serve it through the app")
     ap.add_argument("--data-dir")
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--cfg-scale", type=float, default=1.5)
     ap.add_argument("--key-bias", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--temperature", type=float, default=1.0)
+    ap.add_argument("--top-p", type=float, default=1.0)
     args = ap.parse_args(argv)
 
     data_dir = resolve(args.data_dir or ("data/processed/midicaps" if args.mode == "melody"
                                          else "data/processed/midicaps_ensemble"))
-    out = resolve("outputs/app/listening") / args.mode
+    out = resolve(args.out_dir) if args.out_dir else resolve("outputs/app/listening") / args.mode
     out.mkdir(parents=True, exist_ok=True)
     device = pick_device(args.device)
     model, tok, _ = load_checkpoint(resolve(args.checkpoint), device)
+    if tok.mode != args.mode:
+        raise ValueError("checkpoint mode does not match --mode")
     soundfont = load_yaml("configs/app.yaml").get("render", {}).get("soundfont")
     rng = random.Random(args.seed)
 
     real = list(real_windows(data_dir, tok, args.n, args.seed))
-    attrs = [a.model_copy(update={"tempo_bpm": a.tempo_bpm or 100}) for _, a in real]
-    generated = {name: generate(model, tok, attrs, temperature=s["temperature"], top_p=s["top_p"],
-                                cfg_scale=args.cfg_scale, key_bias=args.key_bias, seed=args.seed)
-                 for name, s in SETTINGS.items()}
+    settings = SETTINGS
+    if args.compare_checkpoint:
+        other, other_tok, _ = load_checkpoint(resolve(args.compare_checkpoint), device)
+        if tok.tokens != other_tok.tokens:
+            raise ValueError("comparison checkpoint tokenizer does not match")
+        # Keep null controls null; both models receive exactly the real window's prompt.
+        attrs = [a for _, a in real]
+        options = dict(temperature=args.temperature, top_p=args.top_p, cfg_scale=args.cfg_scale,
+                       key_bias=args.key_bias, seed=args.seed, max_empty_bars=1)
+        settings = {"before": {"label": "before fine-tuning"},
+                    "after": {"label": "after PDMX fine-tuning"}}
+        generated = {"before": generate(model, tok, attrs, **options),
+                     "after": generate(other, other_tok, attrs, **options)}
+    else:
+        attrs = [a.model_copy(update={"tempo_bpm": a.tempo_bpm or 100}) for _, a in real]
+        generated = {name: generate(model, tok, attrs, temperature=s["temperature"], top_p=s["top_p"],
+                                    cfg_scale=args.cfg_scale, key_bias=args.key_bias, seed=args.seed)
+                     for name, s in settings.items()}
     rows, answers = [], []
     for i, ((ids, _), a) in enumerate(zip(real, attrs)):
         clips = [("real", "real excerpt from the test set", ids)]
-        clips += [(name, SETTINGS[name]["label"], generated[name][i]) for name in SETTINGS]
+        clips += [(name, settings[name]["label"], generated[name][i]) for name in settings]
         rng.shuffle(clips)
         cells = []
         for j, (name, label, seq) in enumerate(clips):
             wav = out / f"{i:02d}_{j}.wav"
-            render_wav(tok.decode_for(seq, a), wav, soundfont)
+            engine = render_wav(tok.decode_for(seq, a), wav, soundfont)
             cells.append(f'<div class="clip"><p>Clip {"ABC"[j]} <span class="answer">: {html.escape(label)}</span></p>'
                          f'<audio controls preload="metadata" src="{wav.name}"></audio></div>')
-            answers.append({"row": i, "clip": "ABC"[j], "source": name})
+            answers.append({"row": i, "clip": "ABC"[j], "source": name, "render_engine": engine})
         rows.append(f'<div class="row"><p class="prompt">{html.escape(a.summary())}</p>'
                     f'<div class="clips">{"".join(cells)}</div></div>')
     label = "band" if args.mode == "ensemble" else "melody"
-    (out / "index.html").write_text(PAGE.format(mode=args.mode, mode_label=label, rows="\n".join(rows)),
+    try:
+        page_url = "/files/" + (out / "index.html").relative_to(resolve("outputs/app")).as_posix()
+    except ValueError:
+        page_url = "the listening folder under the app output directory"
+    (out / "index.html").write_text(PAGE.format(mode=args.mode, mode_label=label, rows="\n".join(rows), page_url=page_url),
                                     encoding="utf-8")
     (out / "answers.json").write_text(json.dumps(answers, indent=1), encoding="utf-8")
-    print(f"wrote {out / 'index.html'}  (open http://127.0.0.1:8000/files/listening/{args.mode}/index.html with `pixi run app`)")
+    (out / "settings.json").write_text(json.dumps({"checkpoint":args.checkpoint,
+        "compare_checkpoint":args.compare_checkpoint,"data_dir":str(data_dir),"n":len(real),
+        "seed":args.seed,"cfg_scale":args.cfg_scale,"key_bias":args.key_bias,
+        "temperature":args.temperature if args.compare_checkpoint else None,
+        "top_p":args.top_p if args.compare_checkpoint else None},indent=2),encoding="utf-8")
+    print(f"wrote {out / 'index.html'}  (serve {page_url} with `pixi run app`)")
 
 
 if __name__ == "__main__":

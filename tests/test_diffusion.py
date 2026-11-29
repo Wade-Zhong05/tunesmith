@@ -174,3 +174,21 @@ def test_dataset_training_and_editing(tmp_path):
         on_after = after[2 * fam_after.index(fam)][keep]
         assert np.array_equal(on_before, on_after)
     assert np.array_equal(before[SPEC.drum_channel][keep], after[SPEC.drum_channel][keep])
+
+
+def test_coordinate_planes_and_coord_unet():
+    from tunesmith.diffusion.unet import N_COORDS, coordinate_planes
+
+    planes = coordinate_planes(SPEC.frames, SPEC.n_pitch, SPEC.pitch_lo, 4, 4)
+    assert planes.shape == (N_COORDS, 128, 96)
+    c_row, cs_row = SPEC.row(60), SPEC.row(61)
+    assert planes[0, 5, c_row] == 1 and planes[1, 5, cs_row] == 1 and planes[:12, 5, c_row].sum() == 1
+    assert planes[12, 0, c_row] == 0  # pitch height is 0 at middle C
+    assert torch.allclose(planes[13:, 0], planes[13:, 16])  # same place in bar 1 and bar 2
+    assert not torch.allclose(planes[15:, 0], planes[15:, 4])  # beat 1 and beat 2 differ within the bar
+    torch.manual_seed(0)
+    model = RollUNet(UNetConfig(in_channels=SPEC.channels, base=16, mults=[1, 2], n_res=1, attn_levels=[0, 1],
+                                n_heads=2, dropout=0.0, cond_vocab=504, n_fields=11, field_dim=8, coords=True))
+    x = torch.randn(2, *SPEC.shape)
+    assert model(x, torch.tensor([3, 300]), torch.randint(0, 504, (2, 11))).shape == x.shape
+    assert UNetConfig().coords is False  # checkpoints saved before the option load unchanged

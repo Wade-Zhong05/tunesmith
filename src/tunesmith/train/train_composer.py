@@ -1,6 +1,6 @@
 """Train the composer (attributes -> melody) as a causal language model.
 
-    pixi run -e cuda train-composer --config configs/composer_base.yaml   # Transformer, GPU
+    pixi run -e cuda train-composer --config configs/composer_transformer.yaml   # Transformer, GPU
     pixi run -e cuda train-composer --config configs/composer_gru.yaml    # GRU baseline
     pixi run train-composer --config configs/composer_tiny.yaml           # CPU smoke run
     ... --resume                                                         # continue from last.pt
@@ -9,6 +9,7 @@ Writes to the config's out_dir: best.pt (lowest validation loss), last.pt (with
 optimizer state, for resuming), log.csv, curves.png and the config used.
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10. See ATTRIBUTION.md.
+Fine-tuning initialization: OpenAI Codex, 2026-11-28.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from __future__ import annotations
 import argparse
 import csv
 import math
-import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -29,7 +29,7 @@ import yaml
 from torch.utils.data import DataLoader
 
 from ..data.dataset import IGNORE, TokenDataset, collate
-from ..model import NotImplementedYet, build_model, pick_device, save_checkpoint
+from ..model import build_model, pick_device, save_checkpoint
 from ..paths import load_json, load_yaml, resolve
 from ..tokenizer import TuneTokenizer
 
@@ -146,6 +146,21 @@ def plot_curves(log_path: Path, out_png: Path) -> None:
     plt.close(fig)
 
 
+def initialize_weights(model, tok: TuneTokenizer, model_cfg: dict, checkpoint: Path,
+                       out_dir: Path) -> int:
+    """Load compatible weights only; the caller creates a fresh optimizer/schedule."""
+    if checkpoint.resolve().parent == out_dir.resolve():
+        raise ValueError("Fine-tuning out_dir must differ from the source checkpoint directory")
+    ck = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    source_tok = TuneTokenizer({k: v for k, v in ck["tokenizer"].items() if k != "vocab_size"})
+    if source_tok.tokens != tok.tokens or ck["tokenizer"].get("vocab_size") != tok.vocab_size:
+        raise ValueError("init_checkpoint tokenizer does not match the prepared data")
+    if ck["model_cfg"].get("type", "transformer") != model_cfg.get("type", "transformer"):
+        raise ValueError("init_checkpoint model type does not match the run")
+    model.load_state_dict(ck["model_state"], strict=True)
+    return int(ck.get("step", 0))
+
+
 def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") -> dict[str, Any]:
     t_cfg, a_cfg, m_cfg = cfg["train"], cfg.get("augment") or {}, cfg["model"]
     data_dir, out_dir = resolve(cfg["data_dir"]), resolve(cfg["out_dir"])
@@ -161,6 +176,11 @@ def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") 
     model = build_model(m_cfg, tok.vocab_size).to(device)
     n_params = model.num_parameters()
     print(f"model {m_cfg['type']}: {n_params / 1e6:.2f}M parameters, device {device}, amp {dtype}")
+
+    if cfg.get("init_checkpoint") and not (resume and (out_dir / "last.pt").exists()):
+        source_step = initialize_weights(model, tok, m_cfg, resolve(cfg["init_checkpoint"]), out_dir)
+        print(f"initialized weights from {cfg['init_checkpoint']} (source step {source_step}); "
+              "optimizer and schedule start fresh", flush=True)
 
     train_ds = TokenDataset(data_dir, "train", tok, a_cfg)
     val_ds = TokenDataset(data_dir, "val", tok, None)
@@ -212,6 +232,8 @@ def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") 
 
     def save(name: str, with_state: bool):
         extra = {"step": step, "best_val": best_val, "n_params": n_params}
+        if cfg.get("init_checkpoint"):
+            extra["init_checkpoint"] = str(cfg["init_checkpoint"])
         if with_state:
             extra.update(optimizer=opt.state_dict(), scheduler=sched.state_dict(), bad_evals=bad_evals)
         save_checkpoint(out_dir / name, model, m_cfg, tok, extra)
@@ -276,15 +298,18 @@ def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", default="configs/composer_base.yaml")
+    ap.add_argument("--config", default="configs/composer_transformer.yaml")
     ap.add_argument("--data-dir")
     ap.add_argument("--out-dir")
     ap.add_argument("--max-steps", type=int)
     ap.add_argument("--model-type", choices=["transformer", "gru"])
     ap.add_argument("--device", default="auto")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--init-checkpoint", help="Start a new run from weights, with a fresh optimizer and schedule")
     args = ap.parse_args(argv)
     cfg = load_yaml(args.config)
+    if args.init_checkpoint:
+        cfg["init_checkpoint"] = args.init_checkpoint
     if args.data_dir:
         cfg["data_dir"] = args.data_dir
     if args.out_dir:
@@ -293,11 +318,7 @@ def main(argv: list[str] | None = None) -> None:
         cfg["train"]["max_steps"] = args.max_steps
     if args.model_type:
         cfg["model"]["type"] = args.model_type
-    try:
-        train(cfg, resume=args.resume, device_name=args.device)
-    except NotImplementedYet as e:
-        print(f"error: {e}", file=sys.stderr)
-        sys.exit(2)
+    train(cfg, resume=args.resume, device_name=args.device)
 
 
 if __name__ == "__main__":

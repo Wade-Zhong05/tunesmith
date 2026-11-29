@@ -1,18 +1,22 @@
 # tunesmith
 
 tunesmith writes original music from a short English description. A fine-tuned
-Qwen2.5-0.5B reads the request, and Transformers trained from scratch on MidiCaps
-compose a melody or a small band arrangement as MIDI, played back in the browser.
+Qwen2.5-0.5B reads the request, and Transformers trained from scratch on MidiCaps and
+fine-tuned on human-written PDMX scores compose a melody or a small band arrangement as
+MIDI, played back in the browser.
 
 ## What it Does
 
 You type something like "a gentle piano waltz in A minor, slow and a little sad". A
 LoRA-tuned Qwen2.5-0.5B turns it into attributes (key, tempo, meter, instruments, drums,
 mood, genre, length), and a decoder-only Transformer writes REMI music tokens conditioned
-on them: either one melody line or up to four instruments plus drums. A token grammar
+on them: either one melody line or up to four instruments plus drums. The composers learn
+from 168K MidiCaps files first and are then fine-tuned on 10K rated public-domain scores
+from PDMX, which made them follow the requested key more closely. A token grammar
 keeps every output valid, and classifier-free guidance and an in-key bias make the music
 follow the request more closely. The web app shows what it understood, lets you change
-it, plays the result on a piano roll and gives you the MIDI file. An experimental
+it and pick which trained model writes the piece, plays the result on a piano roll and
+gives you the MIDI file. An experimental
 diffusion model (a U-Net over 8-bar piano rolls) can also rewrite chosen bars of a piece.
 Each part is compared with baselines: keyword rules and zero/few-shot prompting for the
 parser, and random, bigram and GRU composers for the music.
@@ -62,7 +66,6 @@ The metrics are defined in [docs/architecture.md](docs/architecture.md#evaluatio
 | Transformer, guidance 1.5 | 0.50 | 0.96 | 2.37 | 0.24 | 4.4 | 0.22 | 2.13 |
 | Transformer, guidance 1.5, key bias, rest limit (app) | 0.53 | 0.99 | 2.37 | 0.25 | 5.3 | 0.06 | 2.13 |
 | same, temperature 0.9, top-p 0.92 | 0.42 | 1.00 | 1.83 | 0.75 | 7.1 | 0.02 | 2.13 |
-| Transformer, student implementation | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
 
 At the same size and number of steps, the Transformer reaches lower perplexity than the
 GRU and repeats motifs about as often as real melodies do (0.29 vs 0.27; GRU 0.17).
@@ -84,12 +87,67 @@ samples without it. Both models were trained for 40,000 steps of 48 sequences on
 | Transformer (26.5M) | 0.98 | 1.00 | 0.995 | 0.50 | 2.97 | 22.5 | 0.13 | 0.99 | 1.72 |
 | Transformer, guidance 1.5 | 1.00 | 1.00 | 1.00 | 0.60 | 2.84 | 21.8 | 0.14 | 1.00 | 1.72 |
 | Transformer, guidance 1.5, no grammar | 1.00 | 0.97 | 1.00 | 0.62 | 2.84 | 21.3 | 0.12 | 0.75 | 1.72 |
-| Diffusion U-Net (26.6M), guidance 2.0 | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD | — |
 
 With the grammar switched off, the model still plays the requested instruments and
 follows the drums request, so it learned instrument control on its own. The grammar
 mainly fixes the bar count (0.75 to 1.00). Density and polyphony match the real windows.
 Training took 6.5 hours (40,000 steps, about three passes over 625M tokens).
+
+**Fine-tuning on PDMX scores, and model size**
+
+MidiCaps is mostly amateur internet MIDI with machine-made labels. The composers were
+therefore fine-tuned on 10,266 rated, deduplicated public-domain scores from PDMX, whose
+meter, tempo and instruments come from the score itself, mixed with 30% MidiCaps windows
+so that drums and pop styles are not forgotten. All rows below use the same decoding
+(guidance 1.5, key bias 1.0, rest limit) on 200 MidiCaps and 200 PDMX test prompts; "in key"
+is the share of notes in the piece's detected key.
+
+| Band model | val. loss, PDMX mix | key match, MidiCaps / PDMX | in key | 4-gram repetition | notes / bar | s / piece |
+|---|---|---|---|---|---|---|
+| real test windows | — | 0.52 / 0.96 | 0.93 / 0.92 | 0.20 / 0.20 | 22.8 / 15.0 | — |
+| 26.5M, MidiCaps only | — | 0.68 / 0.65 | 0.97 / 0.96 | 0.15 / 0.15 | 22.5 / 12.7 | 1.0 |
+| 26.5M, MidiCaps + PDMX | 0.511 | 0.77 / 0.76 | 0.98 / 0.98 | 0.12 / 0.16 | 23.6 / 12.5 | 1.0 |
+| 26.5M, PDMX only | 0.638 | 0.66 / 0.67 | 0.98 / 0.97 | 0.07 / 0.11 | 24.1 / 13.6 | 1.0 |
+| 87M, MidiCaps only | — | 0.69 / 0.75 | 0.97 / 0.97 | 0.11 / 0.15 | 22.3 / 12.5 | 2.0 |
+| 87M, MidiCaps + PDMX | 0.519 | 0.77 / 0.82 | 0.98 / 0.97 | 0.12 / 0.20 | 23.3 / 14.3 | 2.0 |
+| 87M, PDMX only | 0.616 | 0.63 / 0.79 | 0.97 / 0.98 | 0.09 / 0.14 | 24.5 / 13.6 | 2.0 |
+| diffusion U-Net (26.6M) | — | 0.05 / 0.06 | 0.88 / 0.86 | 0.005 / 0.006 | 26.6 / 17.8 | 5.4 |
+| diffusion U-Net with coordinate inputs (28.0M) | — | 0.07 / 0.06 | 0.89 / 0.86 | 0.009 / 0.005 | 30.3 / 21.4 | 7.5 |
+
+| Melody model | key match, MidiCaps / PDMX | in key | 4-gram repetition | empty bars |
+|---|---|---|---|---|
+| real test melodies | 0.40 / 0.99 | 0.94 / 0.94 | 0.27 / 0.27 | 0.11 / 0.04 |
+| 26.0M, MidiCaps only | 0.53 / 0.49 | 0.97 / 0.96 | 0.25 / 0.16 | 0.06 / 0.03 |
+| 26.0M, MidiCaps + PDMX | 0.68 / 0.80 | 0.98 / 0.98 | 0.30 / 0.24 | 0.05 / 0.02 |
+
+Pretraining on MidiCaps matters most. Trained on the PDMX mixture alone, both band models
+reach a validation loss about 0.1 higher and write far less repeated material. Fine-tuning
+on PDMX raises key match by 0.07 to 0.31 for every model while instrument and drum control
+stay at 1.00. With pretraining, the bigger model helps: the 87M model fits MidiCaps better
+(validation loss 0.507 against 0.542) and after fine-tuning is the best on score-like
+prompts, with the repetition of real scores, and level on MidiCaps prompts, at twice the
+generation time. The app uses it on a GPU and the 26.5M model on a CPU. The models now use
+fewer out-of-key notes than real music (0.98 against 0.93), so they play it safe. The
+diffusion model follows the instruments but not the key and writes almost no repeated
+material. Its convolutions could not tell one pitch or beat from another, so a second
+version was given pitch and beat coordinate planes as extra inputs (CoordConv). It is no
+better: the requested key still reaches the U-Net only as one global scale-and-shift
+vector, and knowing which row is which pitch does not tell it which notes the key allows.
+These runs used an RTX A5000 on Duke CS OnDemand: the 87M pretraining took 6.9 hours,
+each fine-tune under 40 minutes and the coordinate diffusion model 5.7 hours.
+
+The web app offers these models by name under the text box. The choice is remembered in
+the browser, and the caption under the piano roll names the model that wrote the piece.
+
+| Name in the app | Mode | Model |
+|---|---|---|
+| Cantabile | melody | 26.0M Transformer, MidiCaps + PDMX (default) |
+| Sketch | melody | 26.0M Transformer, MidiCaps only |
+| Echo | melody | 24M GRU baseline |
+| Grand | band | 87M Transformer, MidiCaps + PDMX (default on a GPU) |
+| Chamber | band | 26.5M Transformer, MidiCaps + PDMX (default on a CPU) |
+| Garage | band | 26.5M Transformer, MidiCaps only |
+| Canvas | band | diffusion U-Net (GPU only) |
 
 **Parser** (1,500 test rows: 1,000 held-out MidiCaps captions, 500 template queries)
 
@@ -108,7 +166,9 @@ parameters, 2.6 hours) makes the 0.5B model the most accurate parser, with almos
 invented fields, and the app uses it.
 
 `pixi run listening` builds blind listening pages that mix real test excerpts with
-generated pieces; the app links to them at the bottom of the page.
+generated pieces; the app links to them at the bottom of the page. With
+`--compare-checkpoint` they put a model before and after fine-tuning next to the real
+excerpt.
 
 ## Individual Contributions
 

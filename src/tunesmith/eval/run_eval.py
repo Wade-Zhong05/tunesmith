@@ -2,7 +2,7 @@
 like real music? Every system goes through the same generation code (grammar, key
 bias, stopping rule), so differences come from the model.
 
-    pixi run evaluate --system models/composer/transformer-base/best.pt --name transformer
+    pixi run evaluate --system models/composer/transformer-ref-pdmx/best.pt --name transformer
     pixi run evaluate --system models/composer/gru-base/best.pt --name gru
     pixi run evaluate --system bigram       # Markov-chain baseline (fitted on the training split)
     pixi run evaluate --system uniform      # random baseline

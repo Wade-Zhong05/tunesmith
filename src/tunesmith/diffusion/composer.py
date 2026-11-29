@@ -29,7 +29,9 @@ from .schedule import Diffusion
 from .unet import RollUNet, UNetConfig
 
 KIND = "diffusion"
-SAMPLE_DEFAULTS = {"steps": 50, "cfg_scale": 2.0, "threshold": 0.5}
+# Ancestral sampling over all 1,000 steps (DDIM with eta = 1). Deterministic 50-step DDIM was
+# tried first: its pieces had about three times the notes of real ones (measured 2026-11-28).
+SAMPLE_DEFAULTS = {"steps": 1000, "eta": 1.0, "cfg_scale": 2.0, "threshold": 0.5}
 
 
 def save_diffusion_checkpoint(path: str | Path, model: RollUNet, spec: RollSpec, tok: TuneTokenizer,
@@ -58,7 +60,10 @@ class DiffusionComposer:
         model = RollUNet(UNetConfig(**ckpt["unet_cfg"]))
         model.load_state_dict(ckpt["model_state"])
         model.to(device).eval()
-        return cls(model, tok, RollSpec.from_dict(ckpt["spec"]), Diffusion(ckpt["timesteps"]), ckpt.get("sample"))
+        stored = dict(ckpt.get("sample") or {})
+        if "eta" not in stored:  # saved before eta existed, with the too-dense 50-step setting
+            stored.pop("steps", None)
+        return cls(model, tok, RollSpec.from_dict(ckpt["spec"]), Diffusion(ckpt["timesteps"]), stored)
 
     @classmethod
     def load(cls, path: str | Path, device: str = "auto") -> "DiffusionComposer":
@@ -95,7 +100,7 @@ class DiffusionComposer:
             allowed=torch.from_numpy(allowed).to(self.device),
             known=None if known is None else torch.from_numpy(known).float().to(self.device) * 2 - 1,
             known_mask=None if known_mask is None else torch.from_numpy(known_mask).to(self.device),
-            generator=gen, autocast=dtype)
+            eta=float(self.defaults["eta"]), generator=gen, autocast=dtype)
         return ((x0 + 1) / 2).float().cpu().numpy()
 
     def _score(self, roll: np.ndarray, attrs: MusicAttributes, threshold: Optional[float]) -> Score:

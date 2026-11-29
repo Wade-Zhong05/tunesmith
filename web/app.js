@@ -1,6 +1,6 @@
 // tunesmith web UI (no build step).
 // AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10; ensemble mode 2026-11-22;
-// redesigned 2026-11-23. See ATTRIBUTION.md.
+// redesigned 2026-11-23; music-driven animations 2026-11-24. See ATTRIBUTION.md.
 
 const EXAMPLES = {
   melody: [
@@ -41,6 +41,7 @@ const mode = () => document.querySelector("input[name=mode]:checked").value;
 const state = {
   maxInstruments: 4, instruments: [],
   modelHealth: null,
+  models: {}, choice: {},   // models offered per mode, and the user's pick per mode
   pieces: [], current: 0, mode: "melody", hidden: new Set(),
   preview: false, previewStart: 0, raf: null,
 };
@@ -83,6 +84,107 @@ function titleLoop(on) {
   t.classList.toggle("loop", on && !reduceMotion);
 }
 
+// ---------------------------------------------------------------- staff strings
+// The five staff lines behind the title behave like strings. Every note the player reaches
+// plucks the line for its register, at the point the music has got to; the pointer can strum
+// them too. Each pluck decays like a real string, and the loop sleeps once they are still.
+
+const strings = { canvas: null, amp: [0, 0, 0, 0, 0], pos: [0.5, 0.5, 0.5, 0.5, 0.5], phase: [0, 0, 0, 0, 0],
+                  lastPluck: [0, 0, 0, 0, 0], raf: null, last: 0, visible: true };
+const STRING_PAD = 14; // the canvas reaches this far above and below the staff box
+
+function initStrings() {
+  if (reduceMotion) return;
+  const staff = $(".staff");
+  strings.canvas = $(".strings");
+  staff.classList.add("live");
+  new IntersectionObserver(([e]) => { strings.visible = e.isIntersecting; }).observe(staff);
+  $(".title").addEventListener("pointermove", (e) => {
+    const r = strings.canvas.getBoundingClientRect();
+    const line = Math.round(((e.clientY - r.top - STRING_PAD) / (r.height - 2 * STRING_PAD)) * 4);
+    const now = performance.now();
+    if (line < 0 || line > 4 || now - strings.lastPluck[line] < 90) return;
+    strings.lastPluck[line] = now;
+    pluck(line, 0.32, (e.clientX - r.left) / r.width);
+  });
+  drawStrings();
+}
+
+function pluck(line, strength, pos) {
+  if (!strings.canvas) return;
+  strings.amp[line] = Math.min(1, strings.amp[line] * 0.6 + strength);
+  strings.pos[line] = Math.min(0.95, Math.max(0.05, pos));
+  if (!strings.raf) { strings.last = performance.now(); strings.raf = requestAnimationFrame(stringsFrame); }
+}
+
+function stringsFrame(now) {
+  const dt = Math.min(0.05, (now - strings.last) / 1000);
+  strings.last = now;
+  let moving = false;
+  for (let i = 0; i < 5; i++) {
+    strings.amp[i] *= Math.exp(-dt / 0.45);
+    strings.phase[i] += dt * (11 + i * 2.5);
+    if (strings.amp[i] < 0.004) strings.amp[i] = 0; else moving = true;
+  }
+  if (strings.visible || !moving) drawStrings();
+  strings.raf = moving ? requestAnimationFrame(stringsFrame) : null;
+}
+
+function mixColor(a, b, t) {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * t)).join(",")})`;
+}
+
+function drawStrings() {
+  const c = strings.canvas;
+  if (!c) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const gap = (h - 2 * STRING_PAD - 1) / 4, reach = Math.min(8, gap * 0.34);
+  for (let i = 0; i < 5; i++) {
+    const y0 = STRING_PAD + i * gap + 0.5, a = strings.amp[i];
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 3) {
+      const u = x / w;
+      const ends = Math.sin(Math.PI * u);                             // held at both ends
+      const near = Math.exp(-(((u - strings.pos[i]) / 0.22) ** 2));   // widest where it was plucked
+      const y = y0 + a * reach * ends * (0.3 + 0.7 * near) * Math.sin(u * 26 - strings.phase[i]);
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.lineWidth = 1 + a * 0.9;
+    ctx.strokeStyle = mixColor("#e6e5e0", "#ff6b1a", Math.min(1, a * 1.5));
+    ctx.stroke();
+  }
+}
+
+// Notes whose onset the playhead passed since the last frame pluck the staff.
+function pluckNotes(piece, beat) {
+  const prev = state.lastBeat;
+  state.lastBeat = beat;
+  if (!strings.canvas || prev == null || beat < prev || beat - prev > 2) return; // first frame, loop or seek
+  const roll = piece.notes;
+  const total = Math.max(roll.total_beats, roll.beats_per_bar * Math.max(1, roll.bars));
+  if (!piece.range) {
+    const ps = roll.notes.filter((n) => !n.drum).map((n) => n.pitch);
+    piece.range = ps.length ? [Math.min(...ps), Math.max(...ps)] : [60, 72];
+  }
+  const [lo, hi] = piece.range;
+  for (const n of roll.notes) {
+    if (n.start <= prev || n.start > beat || state.hidden.has(n.track)) continue;
+    if (n.drum) { pluck(4, 0.1, beat / total); continue; }
+    const line = 4 - Math.min(4, Math.floor(((n.pitch - lo) / (hi - lo + 1)) * 5));
+    pluck(line, 0.3, beat / total);
+  }
+}
+
 // ---------------------------------------------------------------- controls
 
 function buildControls(opts) {
@@ -99,6 +201,7 @@ function buildControls(opts) {
     box.appendChild(label);
   }
   state.maxInstruments = opts.max_instruments || 4;
+  state.models = opts.models || {};
   const chips = $("#instrument-chips");
   for (const inst of opts.instrument || []) {
     const b = el("button", "inst", pretty(inst));
@@ -141,10 +244,33 @@ function showTries() {
   EXAMPLES[mode()].forEach((t, i, all) => {
     const b = el("a", "try", t);
     b.href = "#text";
-    b.addEventListener("click", (e) => { e.preventDefault(); $("#text").value = t; $("#text").focus(); });
+    b.addEventListener("click", (e) => { e.preventDefault(); typeInto(t); });
     p.appendChild(b);
     p.append(i < all.length - 2 ? ", " : i === all.length - 2 ? " or " : ".");
   });
+}
+
+// An example is typed into the box rather than pasted; any key or Compose finishes it at once.
+let typing = null;
+function typeInto(text) {
+  const box = $("#text");
+  finishTyping();
+  box.focus();
+  if (reduceMotion) { box.value = text; return; }
+  box.dataset.full = text;
+  box.value = "";
+  let i = 0;
+  typing = setInterval(() => {
+    i = Math.min(text.length, i + 1 + (Math.random() < 0.35 ? 1 : 0));
+    box.value = text.slice(0, i);
+    if (i >= text.length) finishTyping();
+  }, Math.max(10, Math.min(24, 900 / text.length)));
+}
+function finishTyping() {
+  if (!typing) return;
+  clearInterval(typing);
+  typing = null;
+  $("#text").value = $("#text").dataset.full;
 }
 
 function moveModeLine() {
@@ -156,7 +282,9 @@ function moveModeLine() {
 
 function applyMode() {
   const ens = mode() === "ensemble";
-  $("#ensemble-controls").hidden = !ens;
+  const band = $("#ensemble-controls");
+  band.classList.toggle("open", ens);
+  band.inert = !ens;
   for (const f of ["instrument", "bars"]) {
     const label = document.querySelector(`.ov-${f}`);
     if (label) label.hidden = ens;
@@ -165,6 +293,55 @@ function applyMode() {
   showTries();
   moveModeLine();
   showModelNotice();
+  buildModelPicker();
+}
+
+// ---------------------------------------------------------------- model picker
+// One pill per model for the current mode; models that are missing or need a GPU are shown
+// but disabled. The pick is remembered per mode.
+
+function savedModel(m) {
+  try { return localStorage.getItem(`tunesmith-model-${m}`); } catch (e) { return null; }
+}
+
+function buildModelPicker() {
+  const m = mode();
+  const list = state.models[m] || [];
+  const box = $("#models");
+  $("#model-pick").hidden = list.length === 0;
+  box.innerHTML = "";
+  if (!list.length) return;
+  const usable = (id) => list.some((x) => x.id === id && x.available);
+  if (!usable(state.choice[m])) {
+    const saved = savedModel(m);
+    const fallback = list.find((x) => x.default && x.available) || list.find((x) => x.available);
+    state.choice[m] = usable(saved) ? saved : (fallback ? fallback.id : null);
+  }
+  for (const x of list) {
+    const label = el("label");
+    const input = Object.assign(document.createElement("input"),
+      { type: "radio", name: "model", value: x.id, checked: x.id === state.choice[m], disabled: !x.available });
+    input.addEventListener("change", () => {
+      state.choice[m] = x.id;
+      try { localStorage.setItem(`tunesmith-model-${m}`, x.id); } catch (e) { /* private mode */ }
+      showModelAbout(true);
+    });
+    label.append(input, x.name);
+    if (!x.available) label.appendChild(el("small", null, x.reason));
+    label.title = x.available ? x.about : `${x.name}: ${x.reason}`;
+    box.appendChild(label);
+  }
+  showModelAbout(false);
+}
+
+function showModelAbout(animate) {
+  const m = mode();
+  const x = (state.models[m] || []).find((y) => y.id === state.choice[m]);
+  const p = $("#model-about");
+  const text = x ? x.about : "";
+  if (!animate || reduceMotion) { p.textContent = text; return; }
+  p.classList.add("fade");
+  setTimeout(() => { p.textContent = text; p.classList.remove("fade"); }, 160);
 }
 
 // ---------------------------------------------------------------- colours and text
@@ -187,6 +364,8 @@ function describe(piece, m) {
 function showUnderstood(attrs, overrides, m) {
   const box = $("#understood");
   box.innerHTML = "";
+  const before = state.understood || null;
+  state.understood = {};
   for (const f of UNDERSTOOD[m]) {
     let v = attrs ? attrs[f] : null;
     if (f === "instruments" && Array.isArray(v)) v = v.map(pretty).join(", ");
@@ -197,6 +376,8 @@ function showUnderstood(attrs, overrides, m) {
     row.appendChild(el("dt", null, LABELS[f]));
     const dd = el("dd", v == null ? "auto" : (f in overrides ? "yours" : null), v == null ? "any" : pretty(v));
     if (f in overrides) dd.title = "Set by you";
+    state.understood[f] = dd.textContent;
+    if (before && before[f] !== undefined && before[f] !== dd.textContent) dd.classList.add("changed"); // what this request changed
     row.appendChild(dd);
     box.appendChild(row);
   }
@@ -250,13 +431,14 @@ function draw(beat = null, reveal = 1) {
   }
   if (lane) { ctx.fillStyle = ROLL.shade; ctx.fillRect(left, h - lane, right - left, lane - 2); }
   const limit = total * reveal;
+  const lit = new Map(); // pitch -> colour of a note sounding now, shown on the keyboard
   // notes: a note lights up while the playhead is on it and fades out afterwards
   for (const n of pitched) {
     if (state.hidden.has(n.track) || n.start > limit) continue;
     const nx = x(n.start), nw = Math.max(3, x(Math.min(n.start + n.dur, limit)) - nx - 1);
     let glow = 0;
     if (beat != null) {
-      if (beat >= n.start && beat < n.start + n.dur) glow = 1;
+      if (beat >= n.start && beat < n.start + n.dur) { glow = 1; lit.set(n.pitch, roll.colors ? roll.colors[n.track] : PALETTE[0]); }
       else if (beat >= n.start + n.dur && beat < n.start + n.dur + 0.6) glow = 1 - (beat - n.start - n.dur) / 0.6;
     }
     ctx.globalAlpha = beat != null && glow === 0 ? 0.72 : 1;
@@ -274,6 +456,14 @@ function draw(beat = null, reveal = 1) {
     ctx.globalAlpha = on ? 1 : 0.8;
     ctx.fillStyle = on ? ROLL.head : DRUM_COLOR;
     roundRect(ctx, x(n.start), h - lane + 3 + drumRow(n.pitch) * 10, on ? 6 : 4, 6, 2);
+  }
+  // keys of the sounding notes go down in their part's colour
+  for (const [p, color] of lit) {
+    if (p < lo || p > hi) continue;
+    const black = BLACK.has(((p % 12) + 12) % 12);
+    ctx.globalAlpha = black ? 1 : 0.8;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, y(p), black ? kb * 0.6 : kb, Math.max(1, rowH - 0.5));
   }
   ctx.globalAlpha = 1;
   if (beat != null) {
@@ -318,6 +508,7 @@ function frame() {
   else if (state.preview) sec = ((performance.now() - state.previewStart) / 1000) % (pieceSeconds() + 1.5);
   if (sec != null) {
     draw(sec * qpm / 60);
+    pluckNotes(p, sec * qpm / 60);
     setProgress(sec);
     state.raf = requestAnimationFrame(frame);
   } else {
@@ -344,7 +535,9 @@ function selectPiece(i) {
   const piece = state.pieces[i];
   for (const [k, t] of [...document.querySelectorAll(".tab")].entries()) t.setAttribute("aria-selected", String(k === i));
   audio.src = piece.wav_url || "";
+  state.lastBeat = null;
   $("#play").disabled = !piece.wav_url;
+  $("#play").style.setProperty("--beat", `${(60 / piece.notes.qpm).toFixed(3)}s`);
   const dl = $("#download");
   dl.href = piece.midi_url;
   dl.setAttribute("download", `tunesmith-${state.mode}-${i + 1}.mid`);
@@ -393,7 +586,7 @@ function showResult(res, overrides, { demo = false } = {}) {
   }
   $("#caption").textContent = demo
     ? `An example: what the band model wrote for "${res.text}". Press play to hear it.`
-    : `${res.mode === "ensemble" ? "Band" : "Melody"} for "${res.text || "your settings"}", composed in ${res.timings.total_s.toFixed(1)} s (seed ${res.seed}).`;
+    : `${res.mode === "ensemble" ? "Band" : "Melody"} by ${res.model && res.model.name ? res.model.name : "tunesmith"} for "${res.text || "your settings"}", composed in ${res.timings.total_s.toFixed(1)} s (seed ${res.seed}).`;
   showUnderstood(res.attributes, overrides, res.mode);
   selectPiece(0);
 }
@@ -418,6 +611,7 @@ function seekTo(clientX) {
 // ---------------------------------------------------------------- compose
 
 async function compose() {
+  finishTyping();
   const text = $("#text").value.trim();
   const overrides = readOverrides();
   const m = mode();
@@ -432,6 +626,7 @@ async function compose() {
     cfg_scale: Number($("#cfg_scale").value), key_bias: Number($("#key_bias").value),
   };
   if ($("#seed").value !== "") body.seed = Number($("#seed").value);
+  if (state.choice[m]) body.model = state.choice[m];
   $("#go").disabled = true;
   $("#go").textContent = "Composing";
   $("#status").textContent = m === "ensemble" ? "Writing the parts" : "Writing the melody";
@@ -458,30 +653,58 @@ function showModelNotice() {
   $("#model-notice").hidden = !health || Boolean(trained);
 }
 
+// What a checkpoint folder is, in words (the server reports e.g. "transformer (ensemble-ref-pdmx/best.pt)").
+const MODEL_NAMES = [
+  ["medium-pdmx", "an 87M Transformer trained on MidiCaps and fine-tuned on PDMX scores"],
+  ["ref-pdmx", "a 26M Transformer trained on MidiCaps and fine-tuned on PDMX scores"],
+  ["transformer-ref", "a 26M Transformer trained on MidiCaps"],
+  ["ensemble-ref", "a 26M Transformer trained on MidiCaps"],
+  ["gru-base", "a GRU baseline"],
+];
+function describeModel(name, trained) {
+  if (!trained) return "no trained model found, so a baseline answers";
+  const hit = MODEL_NAMES.find(([key]) => (name || "").includes(key));
+  return hit ? hit[1] : "a trained model";
+}
+
+// "Cantabile, a 26M Transformer ..." when the default model has a name in the picker.
+function namedModel(mode, words, trained) {
+  const d = trained && (state.models[mode] || []).find((m) => m.default);
+  return d ? `${d.name}, ${words}` : words;
+}
+
 function showModelStatus(h) {
   state.modelHealth = h;
   showModelNotice();
   const ens = h.composers && h.composers.ensemble;
-  const melody = h.trained ? "trained" : "not trained yet (a baseline answers instead)";
-  const band = ens ? (ens.trained ? "trained" : "not trained yet (a baseline answers instead)") : "unavailable";
+  const melody = namedModel("melody", describeModel(h.composer, h.trained), h.trained);
+  const band = ens ? namedModel("ensemble", describeModel(ens.name, ens.trained), ens.trained) : "unavailable";
   const reader = h.parser === "rules" ? "keyword rules"
     : h.parser === "lm-lora" ? "a fine-tuned language model (Qwen2.5-0.5B with LoRA)" : "a prompted language model";
-  $("#model-status").textContent = `Melody model ${melody}. Band model ${band}. Descriptions are read with ${reader}. Running on ${h.device}.`;
+  $("#model-status").textContent = `By default, melodies come from ${melody}; band pieces from ${band}. Descriptions are read with ${reader}. Running on ${h.device}.`;
 }
 
 // ---------------------------------------------------------------- start
 
 async function init() {
   buildTitle();
+  initStrings();
   for (const id of ["temperature", "top_p", "cfg_scale", "key_bias"]) {
     const input = $(`#${id}`), out = $(`#${id}-v`);
     input.addEventListener("input", () => { out.textContent = input.value; });
   }
   for (const r of document.querySelectorAll("input[name=mode]")) r.addEventListener("change", applyMode);
   $("#go").addEventListener("click", compose);
-  $("#text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) compose(); });
+  $("#text").addEventListener("keydown", (e) => {
+    finishTyping();
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) compose();
+  });
   $("#play").addEventListener("click", togglePlay);
-  audio.addEventListener("play", () => { $("#play").classList.add("on"); $("#play").setAttribute("aria-label", "Pause"); startLoop(); });
+  audio.addEventListener("play", () => {
+    const beat = 60 / state.pieces[state.current].notes.qpm; // start the ring on the music's beat
+    $("#play").style.setProperty("--beat-delay", `${(-(audio.currentTime % beat)).toFixed(3)}s`);
+    $("#play").classList.add("on"); $("#play").setAttribute("aria-label", "Pause"); startLoop();
+  });
   audio.addEventListener("pause", () => { $("#play").classList.remove("on"); $("#play").setAttribute("aria-label", "Play"); });
   audio.addEventListener("ended", () => { setProgress(0); draw(); });
   const scrub = $("#scrub");
@@ -504,7 +727,7 @@ async function init() {
       e.preventDefault(); togglePlay();
     }
   });
-  window.addEventListener("resize", () => { moveModeLine(); if (!state.raf) draw(); });
+  window.addEventListener("resize", () => { moveModeLine(); drawStrings(); if (!state.raf) draw(); });
   try { buildControls(await api("/api/options")); } catch (e) { /* the menus stay empty */ }
   applyMode();
   try { showResult(await api("demo/demo.json"), {}, { demo: true }); } catch (e) { /* no demo piece */ }

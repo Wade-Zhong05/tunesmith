@@ -1,5 +1,5 @@
 # Tiny CPU config for smoke tests (`pixi run smoke`). Not for real training.
-# type can be switched to `transformer` once src/tunesmith/model/transformer.py is implemented.
+# `pixi run smoke --model-type transformer` trains the Transformer instead of the GRU.
 
 data_dir: outputs/smoke/processed
 out_dir: outputs/smoke/composer
@@ -12,7 +12,6 @@ model:
   d_ff: 128
   dropout: 0.0
   max_seq_len: 512
-  positional: learned
 
 train:
   batch_size: 8

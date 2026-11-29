@@ -5,9 +5,9 @@
 
 Endpoints:
     GET  /api/health    model status
-    GET  /api/options   allowed attribute values (for the override menus)
+    GET  /api/options   allowed attribute values (for the override menus) and the models to pick from
     POST /api/parse     {"text"} -> attributes
-    POST /api/generate  {"text", "mode", "overrides", "n", "seed", sampling options} -> pieces
+    POST /api/generate  {"text", "mode", "model", "overrides", "n", "seed", sampling options} -> pieces
                         mode: "melody" (one part) | "ensemble" (up to 4 instruments + drums);
                         "instrumental" is an alias of "melody"
     GET  /files/<name>  generated MIDI / WAV
@@ -53,6 +53,7 @@ class GenerateRequest(BaseModel):
     top_p: Optional[float] = Field(None, gt=0.0, le=1.0)
     cfg_scale: Optional[float] = Field(None, ge=0.0, le=5.0)
     key_bias: Optional[float] = Field(None, ge=0.0, le=10.0)
+    model: Optional[str] = Field(None, max_length=40, pattern=r"^[a-z0-9_-]+$")  # an id from /api/options
 
 
 class RateLimiter:
@@ -111,7 +112,8 @@ def create_app(config: str | dict[str, Any] = "configs/app.yaml", smith=None) ->
         return {"key": list(KEYS), "meter": list(METERS[:4]), "instrument": list(INSTRUMENTS), "mood": list(MOODS),
                 "genre": list(GENRES), "bars": list(BARS), "modes": list(COMPOSER_MODES),
                 "max_instruments": MAX_INSTRUMENTS, "drums": [True, False],
-                "tempo": [{"name": n, "bpm": rep} for n, _, _, rep in TEMPO_BINS]}
+                "tempo": [{"name": n, "bpm": rep} for n, _, _, rep in TEMPO_BINS],
+                "models": {m: get_smith().models(m) for m in COMPOSER_MODES}}
 
     @app.post("/api/parse")
     def parse(req: ParseRequest) -> dict[str, Any]:
@@ -133,14 +135,15 @@ def create_app(config: str | dict[str, Any] = "configs/app.yaml", smith=None) ->
         try:
             res = get_smith().compose(req.text, overrides=req.overrides, n=req.n, seed=req.seed,
                                       temperature=req.temperature, top_k=req.top_k, top_p=req.top_p,
-                                      cfg_scale=req.cfg_scale, key_bias=req.key_bias, mode=mode)
+                                      cfg_scale=req.cfg_scale, key_bias=req.key_bias, mode=mode, model=req.model)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         for p in res["pieces"]:
             p["midi_url"] = f"/files/{p['midi']}"
             if "wav" in p:
                 p["wav_url"] = f"/files/{p['wav']}"
-        log.info("generate client=%s mode=%s chars=%d n=%d attrs=%s %.2fs", client, mode, len(req.text), req.n,
+        log.info("generate client=%s mode=%s model=%s chars=%d n=%d attrs=%s %.2fs", client, mode,
+                 res["model"]["id"], len(req.text), req.n,
                  {k: v for k, v in res["attributes"].items() if v is not None}, time.time() - t0)
         return res
 

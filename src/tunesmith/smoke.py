@@ -2,7 +2,7 @@
 
     pixi run smoke                                        # melody mode, GRU composer
     pixi run smoke --model-type transformer               # once model/transformer.py is implemented
-    pixi run smoke --mode ensemble --model-type transformer_ref   # multi-instrument mode
+    pixi run smoke --mode ensemble --model-type transformer   # multi-instrument mode
 
 synthetic MIDI -> prepare -> train a tiny composer -> generate from text -> MIDI + WAV.
 
@@ -56,7 +56,7 @@ def run(model_type: str = "gru", steps: int = 40, root: str = "outputs/smoke", m
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", default="melody", choices=["melody", "ensemble"])
-    ap.add_argument("--model-type", default="gru", choices=["gru", "transformer", "transformer_ref"])
+    ap.add_argument("--model-type", default="gru", choices=["gru", "transformer"])
     ap.add_argument("--steps", type=int, default=40)
     args = ap.parse_args(argv)
     run(args.model_type, args.steps, mode=args.mode)

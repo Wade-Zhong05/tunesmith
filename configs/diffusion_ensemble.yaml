@@ -56,6 +56,7 @@ augment:
   uncond_prob: 0.1          # all control tokens -> NULL (classifier-free guidance)
 
 sample:
-  steps: 50                 # DDIM steps
+  steps: 1000               # ancestral sampling over every step (50-step DDIM made pieces too dense)
+  eta: 1.0
   cfg_scale: 2.0
   threshold: 0.5            # roll value above which a cell is a note
