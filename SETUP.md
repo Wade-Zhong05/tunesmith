@@ -20,12 +20,15 @@ in `pyproject.toml` with `python -m`.
 pixi run download-models --all
 ```
 
-This downloads the `models-v1` GitHub release (melody and band composers, GRU, bigram
-baselines, LoRA adapter), plus the Qwen2.5-0.5B base model and the MuseScore SoundFont
-from their original sources. Every file is checked against the SHA-256 hashes in
-`configs/model_release.yaml`, and a second run skips files that are already correct.
+This downloads the `models-v2` GitHub release (the melody and band composers
+fine-tuned on PDMX, the 87M band model, the coordinate diffusion model, the
+MidiCaps-only composers, the GRU, bigram baselines and the LoRA adapter), plus the
+Qwen2.5-0.5B base model and the MuseScore SoundFont from their original sources.
+Every file is checked against the SHA-256 hashes in `configs/model_release.yaml`,
+and a second run skips files that are already correct.
 Other options: `--with-parser-base` and `--with-soundfont` (both included in `--all`),
-`--with-training-runs` for logs and loss curves, `--base-url` for a mirror.
+`--with-training-runs` for logs, loss curves and the comparison models of the PDMX
+study, `--base-url` for a mirror.
 
 Without the models the app still starts, but it shows a notice and composes with a random
 baseline.

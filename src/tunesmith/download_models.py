@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--with-parser-base", action="store_true", help="Also fetch Qwen from its original source")
     parser.add_argument("--with-soundfont", action="store_true", help="Also fetch the MuseScore General SoundFont")
     parser.add_argument("--all", action="store_true", help="Fetch models, the parser base and the SoundFont")
-    parser.add_argument("--with-training-runs", action="store_true", help="Also extract optional training records")
+    parser.add_argument("--with-training-runs", action="store_true", help="Also fetch training records and the comparison models of the PDMX study")
     parser.add_argument("--base-url", help="Use an alternative release URL or a file:// mirror")
     args = parser.parse_args(argv)
     try:

@@ -28,6 +28,7 @@ and packaged the model release.
 | 87M MidiCaps pretraining and PDMX fine-tune (fair size comparison), cluster jobs and supervision, result analysis | `configs/composer_ensemble_medium.yaml`, `configs/composer_ensemble_pdmx_medium.yaml` | Claude Code, 2026-11-28 |
 | Diffusion sampling fix (1,000-step ancestral sampling) and coordinate inputs for the U-Net | `diffusion/composer.py`, `diffusion/unet.py`, `configs/diffusion_ensemble*.yaml`, `tests/test_diffusion.py` | Claude Code, 2026-11-28/29 |
 | App uses the fine-tuned models, a smaller band model on CPU, and names them in the page footer; named model picker (Cantabile, Sketch, Echo, Grand, Chamber, Garage, Canvas) with a `model` field in the API | `pipeline.py`, `app/server.py`, `model/__init__.py`, `configs/app.yaml`, `web/index.html`, `web/app.js`, `web/style.css`, `tests/test_app.py` | Claude Code, 2026-11-29 |
+| models-v2 release: packaging, manifest, release notes | `configs/model_release.yaml`, `download_models.py`, `SETUP.md` | OpenAI Codex, 2026-11-29 |
 
 Claude Code also ran the Transformer, ensemble, diffusion and LoRA training runs and the
 evaluations.
@@ -59,8 +60,8 @@ Problems found by running and testing the generated code, and fixed:
 | Lakh MIDI dataset (Raffel, 2016) | the MIDI files inside MidiCaps | CC BY 4.0 |
 | [PDMX v6](https://zenodo.org/records/14648209) (Long et al., ICASSP 2025) | Rated, deduplicated scores with no flagged license conflict | Dataset CC BY 4.0; selected scores declared CC0 / public domain |
 
-The released composer weights and bigram baselines are trained on MidiCaps and shared
-under CC BY-SA 4.0.
+The released composer weights and bigram baselines are trained on MidiCaps, some
+composers then on the PDMX subset, and are shared under CC BY-SA 4.0.
 
 ## Pretrained models and assets
 
