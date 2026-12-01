@@ -2,7 +2,7 @@
 [project]
 name = "tunesmith"
 version = "0.1.0"
-description = "Text to instrumental melody: describe a piece of music, get a MIDI melody you can play, see and edit."
+description = "Text to music: describe a piece in English and get a melody or a small band arrangement as MIDI."
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -75,6 +75,9 @@ torch = { version = ">=2.5", index = "https://download.pytorch.org/whl/cu126" }
 
 [tool.pixi.feature.dev.dependencies]
 pytest = ">=8"
+jupyterlab = ">=4.6.6,<5"
+nbclient = ">=0.11.0,<0.12"
+ipykernel = ">=7.4.0,<8"
 
 [tool.pixi.environments]
 default = { features = ["cpu", "dev"] }
@@ -113,3 +116,4 @@ app = "python -m tunesmith.app.server"
 make-demo = "python -m tunesmith.app.make_demo"
 smoke = "python -m tunesmith.smoke"
 fetch-soundfont = "python -m tunesmith.render.fetch_soundfont"
+notebook = "jupyter lab notebooks/analysis.ipynb"

@@ -1,9 +1,12 @@
 # tunesmith
 
 tunesmith writes original music from a short English description. A fine-tuned
-Qwen2.5-0.5B reads the request, and Transformers trained from scratch on MidiCaps and
-fine-tuned on human-written PDMX scores compose a melody or a small band arrangement as
-MIDI, played back in the browser.
+Qwen2.5-0.5B reads the request, and Transformers trained from scratch on MidiCaps
+(Melechovsky et al., ISMIR 2024) and fine-tuned on human-written PDMX scores (Long et al.,
+ICASSP 2025) compose a melody or a small band arrangement as MIDI, played back in the
+browser. The project asks how closely such a two-stage text-to-music system, the design
+of MuseCoco (Lu et al., 2023) and an alternative to end-to-end Text2midi (Bhandari et al.,
+AAAI 2025), can follow the key, meter, instruments and mood that a user asks for.
 
 ## What it Does
 
@@ -20,6 +23,8 @@ gives you the MIDI file. An experimental
 diffusion model (a U-Net over 8-bar piano rolls) can also rewrite chosen bars of a piece.
 Each part is compared with baselines: keyword rules and zero/few-shot prompting for the
 parser, and random, bigram and GRU composers for the music.
+
+![The tunesmith web page: a description, the model picker and a band piece on the piano roll](docs/figures/app.png)
 
 ## Quick Start
 
@@ -51,7 +56,9 @@ Training and evaluation are covered in [SETUP.md](SETUP.md).
 
 Every composer generates through the same constrained decoder for 200 MidiCaps test
 prompts (attributes from the metadata, seed 0, temperature 1.0, no top-p unless noted).
-The metrics are defined in [docs/architecture.md](docs/architecture.md#evaluation).
+Key, meter, bar and instrument match measure whether a piece follows the request; note
+density, repetition and empty bars measure whether it resembles real music. The metrics
+are defined in [docs/architecture.md](docs/architecture.md#evaluation).
 
 **Melody, 16 bars**
 
@@ -135,6 +142,18 @@ better: the requested key still reaches the U-Net only as one global scale-and-s
 vector, and knowing which row is which pitch does not tell it which notes the key allows.
 These runs used an RTX A5000 on Duke CS OnDemand: the 87M pretraining took 6.9 hours,
 each fine-tune under 40 minutes and the coordinate diffusion model 5.7 hours.
+
+![Validation loss during training: GRU vs Transformer, 26.5M vs 87M, fine-tuning vs training from scratch](docs/figures/training_curves.png)
+
+The error analysis in [notebooks/analysis.ipynb](notebooks/analysis.ipynb) counts where each
+model's notes fall relative to the requested tonic. The 87M Transformer keeps 98-99% of its
+notes on the requested scale, with the tonic, third and fifth peaks of real music. The
+diffusion model spreads its notes evenly: 57% land on the scale for major requests, which
+is chance (7 of 12 pitch classes), although 86% fit the key detected in its own piece.
+
+![Key match by model, and where the notes fall relative to the requested tonic](docs/figures/error_analysis.png)
+
+![One PDMX request (D major; cello, violin and strings) written by a person, by Grand and by Canvas; orange notes are outside the requested key](docs/figures/pianorolls.png)
 
 The web app offers these models by name under the text box. The choice is remembered in
 the browser, and the caption under the piano roll names the model that wrote the piece.

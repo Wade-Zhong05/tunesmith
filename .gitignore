@@ -26,7 +26,7 @@ data/parser/
 
 # Model weights, base models, soundfonts (pixi run download-models)
 models/*
-!models/.gitkeep
+!models/README.md
 
 # Run outputs: generated MIDI/WAV, evaluation folders, smoke tests, app logs
 outputs/

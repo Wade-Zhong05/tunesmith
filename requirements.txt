@@ -21,4 +21,5 @@ uvicorn>=0.32
 matplotlib>=3.8
 music21>=9,<11
 pytest>=8
+jupyterlab>=4        # notebooks/analysis.ipynb
 -e .

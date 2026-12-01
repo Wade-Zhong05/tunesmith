@@ -10,7 +10,7 @@ bias, stopping rule), so differences come from the model.
     pixi run evaluate --system models/diffusion/ensemble-unet/best.pt --data-dir data/processed/midicaps_ensemble
                                             # the diffusion composer (8 bars of 4/4; --steps, --cfg-scale)
     ... --parser rules|lm                   # end-to-end: attributes parsed from the captions
-    ... --render --clap                     # also WAV files and CLAP text-audio scores
+    ... --render                            # also WAV files
 
 Writes outputs/eval/<name>/: samples.csv, summary.json, midi/, a few piano-roll PNGs.
 
@@ -120,7 +120,6 @@ def main(argv: list[str] | None = None) -> None:
                     help="longest run of silent bars the grammar allows; -1 for no limit")
     ap.add_argument("--steps", type=int, default=None, help="DDIM steps (diffusion composer)")
     ap.add_argument("--render", action="store_true")
-    ap.add_argument("--clap", action="store_true")
     ap.add_argument("--soundfont", default="models/soundfonts/MuseScore_General.sf3")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="auto")
@@ -169,8 +168,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"  generated {len(items)}/{len(prompts)}", flush=True)
     gen_seconds = time.time() - t0
 
-    rows, wavs, captions = [], [], []
-    for i, (ids, attrs, caption) in enumerate(items):
+    rows = []
+    for i, (ids, attrs, _caption) in enumerate(items):
         try:
             score = ids if isinstance(ids, Score) else tok.decode_for(ids, attrs)
         except Exception as e:
@@ -182,11 +181,8 @@ def main(argv: list[str] | None = None) -> None:
         score.dump_midi(str(midi_path))
         if i < 6:
             plot_pianoroll(score, out / f"pianoroll_{i}.png", title=attrs.summary())
-        if args.render or args.clap:
-            wav = out / "wav" / f"{i:04d}.wav"
-            render_wav(score, wav, args.soundfont, sample_rate=48000)
-            wavs.append(wav)
-            captions.append(caption or attrs.summary())
+        if args.render:
+            render_wav(score, out / "wav" / f"{i:04d}.wav", args.soundfont, sample_rate=48000)
         req = {k: (",".join(v) if isinstance(v, list) else v) for k, v in attrs.model_dump().items() if k != "lyrics"}
         rows.append({"i": i, **{f"req_{k}": v for k, v in req.items()},
                      **flatten(m), "tokens": 0 if isinstance(ids, Score) else len(ids)})
@@ -196,11 +192,6 @@ def main(argv: list[str] | None = None) -> None:
                                                                           "key_bias", "bars", "seed", "steps")},
                                "grammar": not args.no_grammar, "max_empty_bars": args.max_empty_bars, **summarize(rows),
                                "seconds_per_piece": gen_seconds / max(1, len(items)), "device": str(device)}
-    if args.clap and wavs:
-        from .clap_score import clap_scores
-
-        scores = clap_scores(captions, wavs, device=str(device))
-        summary["clap"] = float(np.mean(scores))
     with open(out / "samples.csv", "w", newline="", encoding="utf-8") as f:
         keys = sorted({k for r in rows for k in r})
         w = csv.DictWriter(f, fieldnames=keys)

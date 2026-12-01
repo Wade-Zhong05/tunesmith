@@ -1,11 +1,11 @@
-"""Build the demo piece the web page previews before the first request (web/demo/).
+"""Build the demo piece the web page previews before the first request (src/web/demo/).
 
     pixi run make-demo
 
 Composes a few ensemble candidates with the trained ensemble composer, keeps the liveliest one
 (least repetitive, most distinct pitches), then writes
-web/demo/demo.json (the same shape as an /api/generate response, with local file names)
-and web/demo/demo.wav (mono, 22.05 kHz, to keep the file small).
+src/web/demo/demo.json (the same shape as an /api/generate response, with local file names)
+and src/web/demo/demo.wav (mono, 22.05 kHz, to keep the file small).
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-23. See ATTRIBUTION.md.
 """
@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> None:
     smith = TuneSmith(cfg)
     res = smith.compose(args.text, n=args.candidates, seed=args.seed, mode="ensemble", temperature=0.9,
                         top_p=0.92, render=False)
-    out = ROOT / "web" / "demo"
+    out = ROOT / "src" / "web" / "demo"
     out.mkdir(parents=True, exist_ok=True)
     for i, p in enumerate(res["pieces"]):
         print(f"candidate {i}: repetition {p['metrics'].get('repetition')}, {_variety(p)} distinct pitches")

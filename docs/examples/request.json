@@ -1,0 +1,21 @@
+{
+  "source": "PDMX test prompt 154 of the evaluation in outputs/eval/pdmx_study (seed 0)",
+  "request": {
+    "bars": 8,
+    "drums": false,
+    "instrument": "cello",
+    "instruments": [
+      "cello",
+      "violin",
+      "strings"
+    ],
+    "key": "D major",
+    "meter": "4/4",
+    "tempo_bpm": 110
+  },
+  "files": {
+    "real_pdmx.mid": "the real PDMX excerpt the request was taken from",
+    "grand_87m.mid": "87M Transformer, MidiCaps + PDMX (Grand in the app)",
+    "canvas_diffusion.mid": "diffusion U-Net with coordinate inputs (Canvas in the app)"
+  }
+}

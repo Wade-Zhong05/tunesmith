@@ -1,4 +1,4 @@
-"""Web app: FastAPI backend + static single-page frontend (web/).
+"""Web app: FastAPI backend + static single-page frontend (src/web/).
 
     pixi run app                 # http://127.0.0.1:8000
     pixi run app --port 8080 --config configs/app.yaml
@@ -148,7 +148,7 @@ def create_app(config: str | dict[str, Any] = "configs/app.yaml", smith=None) ->
         return res
 
     app.mount("/files", StaticFiles(directory=str(out_dir)), name="files")
-    app.mount("/", StaticFiles(directory=str(ROOT / "web"), html=True), name="web")
+    app.mount("/", StaticFiles(directory=str(ROOT / "src" / "web"), html=True), name="web")
     return app
 
 

@@ -151,8 +151,13 @@ pixi run listening --mode ensemble --checkpoint models/composer/ensemble-ref/bes
 pixi run -e cuda listening --mode ensemble --checkpoint models/composer/ensemble-ref/best.pt --compare-checkpoint models/composer/ensemble-ref-pdmx/best.pt --data-dir data/processed/pdmx_ensemble --out-dir outputs/app/listening/pdmx_study/pdmx/ensemble --seed 0
 ```
 
+`pixi run notebook` opens `notebooks/analysis.ipynb`, which rebuilds the README figures
+from the training logs (`pixi run download-models --with-training-runs`) and from
+`outputs/eval/pdmx_study/`, or from the copies in `docs/results/` when that folder is
+missing.
+
 Results are written to `outputs/eval/<name>/` and `outputs/eval_parser/<name>/`. Add
-`--render --clap` to `evaluate` for audio files and CLAP text-audio scores.
+`--render` to `evaluate` for audio files.
 
 ## Troubleshooting
 

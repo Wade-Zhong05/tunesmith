@@ -2,6 +2,23 @@
 
 <!-- AI attribution: OpenAI Codex, 2026-11-28 (PDMX preparation and evaluation additions). -->
 
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `src/tunesmith/` | the Python package: data, tokenizer, models, training, evaluation, app server |
+| `src/web/` | the web page (HTML, CSS, JavaScript, font, demo piece) served by the app |
+| `data/` | datasets, created by the download and preparation scripts ([data/README.md](../data/README.md)) |
+| `models/` | trained weights from the GitHub release ([models/README.md](../models/README.md)) |
+| `configs/` | YAML settings for data preparation, every training run, the app and the release manifest |
+| `notebooks/` | `analysis.ipynb`, which makes the README figures |
+| `docs/` | this file, the README figures (`figures/`), result tables (`results/`) and example MIDI files (`examples/`) |
+| `tests/` | pytest suite (`pixi run test`) |
+| `videos/` | demo and technical walkthrough |
+
+`requirements.txt` is the pip fallback; `pyproject.toml` and `pixi.lock` define the
+reference environments.
+
 ## Pipeline
 
 ```
@@ -31,7 +48,7 @@ alternative.
 | `diffusion/` | piano-roll encoding, U-Net, DDPM training, DDIM sampling and editing |
 | `understand/` | rule parser, prompts, LM parser, parser data, LoRA training |
 | `train/`, `eval/`, `render/` | training loop, metrics and baselines, audio and piano rolls |
-| `pipeline.py`, `app/`, `web/` | end-to-end use, FastAPI server, frontend |
+| `pipeline.py`, `app/`, `src/web/` | end-to-end use, FastAPI server, frontend |
 
 ## Data
 
@@ -137,7 +154,7 @@ only. Before parsing, stretched or slightly misspelt keywords are repaired ("slo
 | Does the parser understand the text? | accuracy per field where a label exists, hallucination where it does not, exact match, latency |
 | Does the music follow the attributes? | key match, in-scale notes, meter and bar match, instrument precision and recall, drums match |
 | Does it look like real music? | notes per bar, notes per onset, pitch-class entropy, 4-gram repetition, empty bars, compared with real test windows |
-| Does it fit the description? | optional CLAP text-audio score, blind listening pages |
+| Does it fit the description? | blind listening pages that mix real and generated excerpts |
 
 Scripts: `eval/run_eval.py`, `eval/eval_parser.py`, `eval/listening.py`.
 

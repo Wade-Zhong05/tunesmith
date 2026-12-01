@@ -11,24 +11,25 @@ and packaged the model release.
 
 | Part | Files | Tool, date |
 |---|---|---|
-| Framework: data pipeline, tokenizer, GRU, constrained generation, parser, evaluation, app, tests | `src/tunesmith/**`, `configs/`, `tests/`, `web/`, `pyproject.toml`, `requirements.txt`, the documentation | Claude Code, 2026-11-10 |
+| Framework: data pipeline, tokenizer, GRU, constrained generation, parser, evaluation, app, tests | `src/tunesmith/**`, `configs/`, `tests/`, `src/web/`, `pyproject.toml`, `requirements.txt`, the documentation | Claude Code, 2026-11-10 |
 | Transformer composer (GPT-style decoder with a KV cache) | `model/transformer.py`, `configs/composer_transformer.yaml` | Claude Code, 2026-11-14 |
 | Ensemble (multi-instrument) mode | `music/ensemble.py`; ensemble parts of the tokenizer, grammar, metrics, rendering, pipeline, parser and UI; `tests/test_ensemble.py` | Claude Code, 2026-11-22 |
 | Diffusion composer | `diffusion/`, `configs/diffusion_*.yaml`, `tests/test_diffusion.py` | Claude Code, 2026-11-23 |
-| Web UI redesign, demo piece, listening-test pages | `web/`, `app/make_demo.py`, `eval/listening.py` | Claude Code, 2026-11-23 |
-| Music-driven UI animations: staff lines plucked by the notes, lit keys, beat ring, typed examples | `web/` | Claude Code, 2026-11-24 |
+| Web UI redesign, demo piece, listening-test pages | `src/web/`, `app/make_demo.py`, `eval/listening.py` | Claude Code, 2026-11-23 |
+| Music-driven UI animations: staff lines plucked by the notes, lit keys, beat ring, typed examples | `src/web/` | Claude Code, 2026-11-24 |
 | Sampling filters (temperature, top-k, top-p), tinysoundfont rendering, rest limit in the grammar, spelling repair in the rule parser | `model/sampling_filters.py`, `render/render.py`, `model/generate.py`, `understand/rules.py` | Claude Code, 2026-11-23 |
 | Repository setup and `.gitignore` | | Codex, 2026-11-10 |
 | GRU training run | `models/composer/gru-base` | Codex, 2026-11-10 |
-| Model release, download script, missing-model notice | `download_models.py`, `configs/model_release.yaml`, `tests/test_download_models.py`, `web/` | Codex, 2026-11-23 |
+| Model release, download script, missing-model notice | `download_models.py`, `configs/model_release.yaml`, `tests/test_download_models.py`, `src/web/` | Codex, 2026-11-23 |
 | PDMX v6 subset audit and selective MusicXML extraction | `data/pdmx.py`, `tests/test_pdmx.py` | OpenAI Codex, 2026-11-28 |
 | MusicXML conversion, score-window filters, replay mixture, fresh checkpoint initialization, sounding-interval metrics and tests | `data/prepare_pdmx.py`, `train/train_composer.py`, `eval/metrics.py`, `configs/composer_*_pdmx.yaml`, `tests/test_pdmx_training.py`, `tests/test_harsh_intervals.py`, dependency manifests | OpenAI Codex, 2026-11-28 |
 | Paired before/after/real listening pages | `eval/listening.py`, `tests/test_listening_compare.py` | OpenAI Codex, 2026-11-28 |
 | 87.0M parameter capacity experiment and matching 26.5M scratch control | `configs/composer_ensemble_pdmx_large.yaml`, `configs/composer_ensemble_pdmx_scratch.yaml` | OpenAI Codex, 2026-11-28 |
 | 87M MidiCaps pretraining and PDMX fine-tune (fair size comparison), cluster jobs and supervision, result analysis | `configs/composer_ensemble_medium.yaml`, `configs/composer_ensemble_pdmx_medium.yaml` | Claude Code, 2026-11-28 |
 | Diffusion sampling fix (1,000-step ancestral sampling) and coordinate inputs for the U-Net | `diffusion/composer.py`, `diffusion/unet.py`, `configs/diffusion_ensemble*.yaml`, `tests/test_diffusion.py` | Claude Code, 2026-11-28/29 |
-| App uses the fine-tuned models, a smaller band model on CPU, and names them in the page footer; named model picker (Cantabile, Sketch, Echo, Grand, Chamber, Garage, Canvas) with a `model` field in the API | `pipeline.py`, `app/server.py`, `model/__init__.py`, `configs/app.yaml`, `web/index.html`, `web/app.js`, `web/style.css`, `tests/test_app.py` | Claude Code, 2026-11-29 |
+| App uses the fine-tuned models, a smaller band model on CPU, and names them in the page footer; named model picker (Cantabile, Sketch, Echo, Grand, Chamber, Garage, Canvas) with a `model` field in the API | `pipeline.py`, `app/server.py`, `model/__init__.py`, `configs/app.yaml`, `src/web/index.html`, `src/web/app.js`, `src/web/style.css`, `tests/test_app.py` | Claude Code, 2026-11-29 |
 | models-v2 release: packaging, manifest, release notes | `configs/model_release.yaml`, `download_models.py`, `SETUP.md` | OpenAI Codex, 2026-11-29 |
+| Analysis notebook, README figures and result tables; repository layout (`src/web/`, data and model guides) | `notebooks/analysis.ipynb`, `docs/figures/`, `docs/results/`, `docs/examples/`, `data/README.md`, `models/README.md` | Claude Code, 2026-11-30 |
 
 Claude Code also ran the Transformer, ensemble, diffusion and LoRA training runs and the
 evaluations.
@@ -62,15 +63,16 @@ Problems found by running and testing the generated code, and fixed:
 
 The released composer weights and bigram baselines are trained on MidiCaps, some
 composers then on the PDMX subset, and are shared under CC BY-SA 4.0.
+`docs/examples/real_pdmx.mid` is an 8-bar excerpt of a PDMX test score (public domain or
+CC0), used in a README figure.
 
 ## Pretrained models and assets
 
 | Asset | Use | Licence |
 |---|---|---|
 | Qwen2.5-0.5B-Instruct (Qwen team, Alibaba) | parser base model, fine-tuned with LoRA | Apache-2.0 |
-| laion/larger_clap_music_and_speech | optional CLAP evaluation | Apache-2.0 |
 | MuseScore General SoundFont (S. Christian Collins) | audio rendering | MIT |
-| Instrument Sans | web typeface, `web/fonts/` | SIL Open Font License 1.1 |
+| Instrument Sans | web typeface, `src/web/fonts/` | SIL Open Font License 1.1 |
 
 ## Libraries
 
