@@ -39,10 +39,17 @@
       "target": "models/composer/ensemble-ref/best.pt"
     },
     {
+      "file": "diffusion-key.pt",
+      "sha256": "51f8fb0020255e65735ccee0e827243c011149363007e1984f5b1766a7386195",
+      "size": 111966458,
+      "target": "models/diffusion/ensemble-unet-key/best.pt"
+    },
+    {
       "file": "diffusion-coord.pt",
       "sha256": "6a479fe35e88fb41a5a9996a763b85db78496a7f407fb8b8755226f8fc3d1336",
       "size": 111912964,
-      "target": "models/diffusion/ensemble-unet-coord/best.pt"
+      "target": "models/diffusion/ensemble-unet-coord/best.pt",
+      "optional": true
     },
     {
       "file": "bigram.npy",

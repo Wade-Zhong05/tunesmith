@@ -1,0 +1,67 @@
+# Diffusion composer, third version: the requested key also enters as two input planes aligned
+# with the pitch axis (scale rows and tonic rows; src/tunesmith/diffusion/unet.py, key_planes),
+# as conditions are fed to image-like music in Polyffusion (Min et al., ISMIR 2023) and in
+# cascaded whole-song diffusion (Wang et al., ICLR 2024). The second version
+# (diffusion_ensemble_coord.yaml) only saw the key as one global vector and ignored it.
+# Training starts from the second version; the new input channels start at zero.
+# AI attribution: Claude Code (Claude Opus 5.5), 2026-12-02.
+
+data_dir: data/processed/midicaps_ensemble
+out_dir: models/diffusion/ensemble-unet-key
+init_checkpoint: models/diffusion/ensemble-unet-coord/best.pt
+
+roll:
+  bars: 8
+  beats_per_bar: 4
+  steps_per_beat: 4         # sixteenth-note grid: 128 frames
+  n_slots: 4                # instrument slots, in the prompt's INST1..INST4 order
+  pitch_lo: 20
+  n_pitch: 96               # MIDI 20..115
+
+model:
+  base: 64
+  mults: [1, 2, 4, 4]       # 128x96 -> 64x48 -> 32x24 -> 16x12
+  n_res: 2
+  attn_levels: [2, 3]       # self-attention at 32x24 and 16x12 (and in the middle block)
+  n_heads: 4
+  dropout: 0.1
+  field_dim: 64
+  coords: true              # pitch-class, pitch-height and beat-position input planes
+  key_planes: true          # requested scale and tonic as input planes
+
+diffusion:
+  timesteps: 1000           # cosine schedule, noise prediction
+
+# RTX A5000 (24 GB): batch 32.
+train:
+  batch_size: 32
+  grad_accum: 1
+  lr: 1.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 500
+  max_steps: 30000
+  ema_decay: 0.9995
+  eval_every: 2000
+  eval_batches: 32
+  max_val_items: 2048
+  save_every: 2000
+  log_every: 100
+  grad_clip: 1.0
+  amp: auto
+  num_workers: 4
+  seed: 0
+  write_samples: true       # a few MIDI files in <out_dir>/samples at every evaluation
+
+augment:
+  transpose_range: [-5, 6]  # pitched channels and the KEY token; drums stay
+  transpose_prob: 0.8
+  attr_dropout: 0.15
+  uncond_prob: 0.1          # all control tokens -> NULL (classifier-free guidance)
+
+sample:
+  steps: 1000               # ancestral sampling over every step (50-step DDIM made pieces too dense)
+  eta: 1.0
+  cfg_scale: 2.0
+  threshold: 0.5            # roll value above which a cell is a note

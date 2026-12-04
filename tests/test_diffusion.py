@@ -192,3 +192,39 @@ def test_coordinate_planes_and_coord_unet():
     x = torch.randn(2, *SPEC.shape)
     assert model(x, torch.tensor([3, 300]), torch.randint(0, 504, (2, 11))).shape == x.shape
     assert UNetConfig().coords is False  # checkpoints saved before the option load unchanged
+
+
+def test_key_planes_follow_the_requested_key(etok, tmp_path):
+    from tunesmith.diffusion.data import condition_ids
+    from tunesmith.diffusion.train import load_init
+
+    small = dict(in_channels=SPEC.channels, base=16, mults=[1, 2], n_res=1, attn_levels=[1], n_heads=2,
+                 dropout=0.0, cond_vocab=etok.vocab_size, n_fields=len(etok.fields), field_dim=8, coords=True)
+    torch.manual_seed(0)
+    model = RollUNet(UNetConfig(**small, key_planes=True))
+    model.set_key_tables(etok)
+    cond = torch.tensor([condition_ids(etok, etok.prompt_ids(MusicAttributes(key=k))) for k in ("C major", "D major")]
+                        + [condition_ids(etok, etok.null_prompt_ids())])
+    planes = model.key_input_planes(cond, SPEC.frames, SPEC.n_pitch)
+    assert planes.shape == (3, 2, SPEC.frames, SPEC.n_pitch)
+    c, cs, d = SPEC.row(60), SPEC.row(61), SPEC.row(62)
+    assert planes[0, 0, 0, c] == 1 and planes[0, 0, 0, cs] == 0 and planes[0, 1, 0, c] == 1  # C major: C is the tonic
+    assert planes[1, 0, 0, cs] == 1 and planes[1, 1, 0, d] == 1 and planes[1, 1, 0, c] == 0   # D major: C#, tonic D
+    assert planes[2].sum() == 0                                                                # no key requested
+    # Transposing the KEY token (the data augmentation) moves the planes with it.
+    table = torch.tensor(etok.transpose_table(2))
+    assert torch.equal(model.key_input_planes(table[cond[:1]], SPEC.frames, SPEC.n_pitch), planes[1:2])
+    x = torch.randn(3, *SPEC.shape)
+    assert model(x, torch.tensor([3, 300, 999]), cond).shape == x.shape
+
+    # Warm start from a model without key planes: same output, because the new channels start at zero.
+    torch.manual_seed(1)
+    old = RollUNet(UNetConfig(**small)).eval()
+    path = tmp_path / "old.pt"
+    torch.save({"model_state": old.state_dict()}, path)
+    load_init(model, path, "cpu")
+    model.eval()
+    with torch.no_grad():
+        assert torch.allclose(model(x, torch.tensor([3, 300, 999]), cond), old(x, torch.tensor([3, 300, 999]), cond),
+                              atol=1e-5)
+    assert UNetConfig().key_planes is False  # checkpoints saved before the option load unchanged

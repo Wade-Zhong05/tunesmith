@@ -58,9 +58,12 @@ class UNetConfig:
     pitch_lo: int = 20        # MIDI pitch of row 0 (from the roll spec)
     steps_per_beat: int = 4
     beats_per_bar: int = 4
+    key_planes: bool = False  # add the requested key as input planes (scale rows, tonic rows)
+    key_field: int = 0        # index of the KEY token among the condition ids
 
 
 N_COORDS = 17
+N_KEY = 2
 
 
 def coordinate_planes(frames: int, pitches: int, pitch_lo: int, steps_per_beat: int, beats_per_bar: int,
@@ -155,7 +158,13 @@ class RollUNet(nn.Module):
         self.cond_emb = nn.Embedding(cfg.cond_vocab, cfg.field_dim)
         self.cond_mlp = nn.Sequential(nn.Linear(cfg.n_fields * cfg.field_dim, emb_dim), nn.SiLU(),
                                       nn.Linear(emb_dim, emb_dim))
-        self.conv_in = nn.Conv2d(cfg.in_channels + (N_COORDS if cfg.coords else 0), base, 3, padding=1)
+        extra = (N_COORDS if cfg.coords else 0) + (N_KEY if cfg.key_planes else 0)
+        self.conv_in = nn.Conv2d(cfg.in_channels + extra, base, 3, padding=1)
+        if cfg.key_planes:
+            # Per condition-token id: the pitch classes the key allows and its tonic. Filled by
+            # set_key_tables and saved with the weights; non-key tokens (NULL) give empty planes.
+            self.register_buffer("key_scale", torch.zeros(cfg.cond_vocab, 12))
+            self.register_buffer("key_tonic", torch.zeros(cfg.cond_vocab, 12))
 
         chans = [base * m for m in cfg.mults]
         self.down = nn.ModuleList()
@@ -190,6 +199,25 @@ class RollUNet(nn.Module):
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
+    def set_key_tables(self, tok) -> None:
+        """Fill the key lookup tables from the tokenizer's KEY tokens."""
+        from ..attributes import KEYS, key_pitch_classes, key_tonic_pc
+
+        self.key_scale.zero_()
+        self.key_tonic.zero_()
+        for key in KEYS:
+            i = tok.token_to_id["KEY_" + key.replace(" ", "_")]
+            self.key_scale[i, sorted(key_pitch_classes(key))] = 1.0
+            self.key_tonic[i, key_tonic_pc(key)] = 1.0
+
+    def key_input_planes(self, cond: torch.Tensor, frames: int, pitches: int) -> torch.Tensor:
+        """(B, 2, frames, pitches): 1 on the rows whose pitch class is in the requested scale,
+        and on the rows of its tonic; all zero when no key is requested."""
+        pc = (torch.arange(pitches, device=cond.device) + self.cfg.pitch_lo) % 12
+        k = cond[:, self.cfg.key_field]
+        planes = torch.stack([self.key_scale[k][:, pc], self.key_tonic[k][:, pc]], dim=1)  # (B, 2, P)
+        return planes[:, :, None, :].expand(-1, -1, frames, -1)
+
     @property
     def downsample_factor(self) -> int:
         return 2 ** (len(self.cfg.mults) - 1)
@@ -201,6 +229,8 @@ class RollUNet(nn.Module):
             planes = coordinate_planes(x.shape[2], x.shape[3], self.cfg.pitch_lo, self.cfg.steps_per_beat,
                                        self.cfg.beats_per_bar, device=x.device).to(x.dtype)
             x = torch.cat([x, planes.expand(x.shape[0], -1, -1, -1)], dim=1)
+        if self.cfg.key_planes:
+            x = torch.cat([x, self.key_input_planes(cond, x.shape[2], x.shape[3]).to(x.dtype)], dim=1)
         h = self.conv_in(x)
         hs = [h]
         for blocks in self.down:

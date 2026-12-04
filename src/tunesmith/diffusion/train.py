@@ -98,6 +98,26 @@ def plot_curves(log_path: Path, out_png: Path) -> None:
     plt.close(fig)
 
 
+def load_init(model: RollUNet, path, device) -> None:
+    """Start from another diffusion checkpoint's EMA weights. Input channels that the earlier
+    model did not have (for example the key planes) start at zero, so training begins from
+    the earlier model's behaviour."""
+    state = torch.load(path, map_location=device, weights_only=False)["model_state"]
+    own = model.state_dict()
+    for name, w in state.items():
+        if name not in own:
+            raise ValueError(f"{name} is not in the new model")
+        if own[name].shape == w.shape:
+            own[name] = w
+        elif name == "conv_in.weight" and own[name].shape[0] == w.shape[0] and own[name].shape[1] > w.shape[1]:
+            grown = torch.zeros_like(own[name])
+            grown[:, :w.shape[1]] = w
+            own[name] = grown
+        else:
+            raise ValueError(f"{name}: shape {tuple(w.shape)} does not fit {tuple(own[name].shape)}")
+    model.load_state_dict(own)
+
+
 def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") -> dict[str, Any]:
     t_cfg, a_cfg = cfg["train"], cfg.get("augment") or {}
     data_dir, out_dir = resolve(cfg["data_dir"]), resolve(cfg["out_dir"])
@@ -115,6 +135,11 @@ def train(cfg: dict[str, Any], resume: bool = False, device_name: str = "auto") 
                          "n_fields": len(tok.fields), "pitch_lo": spec.pitch_lo,
                          "steps_per_beat": spec.steps_per_beat, "beats_per_bar": spec.beats_per_bar})
     model = RollUNet(ucfg).to(device)
+    if ucfg.key_planes:
+        model.set_key_tables(tok)
+    if cfg.get("init_checkpoint") and not (resume and (out_dir / "last.pt").exists()):
+        load_init(model, resolve(cfg["init_checkpoint"]), device)
+        print(f"initialised from {cfg['init_checkpoint']}")
     if spec.frames % model.downsample_factor or spec.n_pitch % model.downsample_factor:
         raise ValueError(f"roll {spec.frames}x{spec.n_pitch} is not divisible by {model.downsample_factor}")
     ema = copy.deepcopy(model).eval()
