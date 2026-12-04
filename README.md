@@ -34,11 +34,14 @@ downloads the models on the first run and opens the app in the browser. Elsewher
 ```bash
 pixi install
 pixi run download-models --all   # trained models, Qwen base model, SoundFont
-pixi run app                     # http://127.0.0.1:8000
+pixi run app                     # automatic GPU/CPU, http://127.0.0.1:8000
 ```
 
-With an NVIDIA GPU, use `pixi install -e cuda` and `pixi run -e cuda app`; parsing and
-generation are much faster. From the command line:
+The app checks whether CUDA actually works and uses the GPU when it can. If the current
+environment has CPU-only PyTorch, it prepares and switches to the CUDA environment;
+if GPU setup or the CUDA check fails, it starts on the CPU. Use `pixi run app --device cpu`
+to force CPU mode. An NVIDIA GPU with a compatible driver is required for CUDA;
+the CUDA toolkit is not needed. From the command line:
 
 ```bash
 pixi run generate "a gentle piano waltz in A minor, slow" --n 2
@@ -84,6 +87,14 @@ defaults with top-p truncation made melodies monotonous (repetition 0.75), so th
 samples without it. Both models were trained for 40,000 steps of 48 sequences on an RTX
 4070 laptop GPU: 76 minutes for the Transformer, 5.1 hours for the GRU.
 
+The current melody app also applies a soft phrase-repetition penalty: after two exact
+occurrences, continuing a matching 4/8-note context or a consecutive 2-16-note
+pitch/rhythm cycle is less likely.
+This preserves initial motif repetition and leaves band accompaniment unchanged.
+Set `defaults.melody_repetition_penalty` in `configs/app.yaml` to `0` to disable it.
+The evaluation tables use the original decoder without this additional heuristic;
+reducing exact loops alone does not establish better musical quality.
+
 **Band, 8 bars**
 
 | System | instrument recall | instrument precision | drums match | key match | notes per onset | notes / bar | 4-gram repetition | bars match | val. perplexity |
@@ -120,6 +131,7 @@ is the share of notes in the piece's detected key.
 | 87M, PDMX only | 0.616 | 0.63 / 0.79 | 0.97 / 0.98 | 0.09 / 0.14 | 24.5 / 13.6 | 2.0 |
 | diffusion U-Net (26.6M) | — | 0.05 / 0.06 | 0.88 / 0.86 | 0.005 / 0.006 | 26.6 / 17.8 | 5.4 |
 | diffusion U-Net with coordinate inputs (28.0M) | — | 0.07 / 0.06 | 0.89 / 0.86 | 0.009 / 0.005 | 30.3 / 21.4 | 7.5 |
+| diffusion U-Net with key planes (28.0M) | — | 0.36 / 0.39 | 0.95 / 0.93 | 0.012 / 0.011 | 37.6 / 26.1 | 7.4 |
 
 | Melody model | key match, MidiCaps / PDMX | in key | 4-gram repetition | empty bars |
 |---|---|---|---|---|
@@ -140,33 +152,45 @@ material. Its convolutions could not tell one pitch or beat from another, so a s
 version was given pitch and beat coordinate planes as extra inputs (CoordConv). It is no
 better: the requested key still reaches the U-Net only as one global scale-and-shift
 vector, and knowing which row is which pitch does not tell it which notes the key allows.
+The third version therefore gets the requested key as two input planes aligned with the
+pitch axis, the rows of the scale and of the tonic, as Polyffusion (Min et al., ISMIR 2023)
+and cascaded whole-song diffusion (Wang et al., ICLR 2024) give their conditions to the
+network as images. Started from the second version with the new input channels at zero,
+it raises key match from 0.06 to 0.36 / 0.39. In the major-key pitch-class analysis,
+about 96% of its notes fit the requested scale, compared with 57% for the coordinate
+version. Scale adherence and detected-key match are different metrics.
+Its pieces are still denser than real ones and repeat almost nothing, so the
+Transformers stay the main composers and the diffusion model is the app's experiment.
 These runs used an RTX A5000 on Duke CS OnDemand: the 87M pretraining took 6.9 hours,
-each fine-tune under 40 minutes and the coordinate diffusion model 5.7 hours.
+each fine-tune under 40 minutes, the coordinate diffusion model 5.7 hours and the
+key-plane version 2.8 hours.
 
 ![Validation loss during training: GRU vs Transformer, 26.5M vs 87M, fine-tuning vs training from scratch](docs/figures/training_curves.png)
 
 The error analysis in [notebooks/analysis.ipynb](notebooks/analysis.ipynb) counts where each
 model's notes fall relative to the requested tonic. The 87M Transformer keeps 98-99% of its
 notes on the requested scale, with the tonic, third and fifth peaks of real music. The
-diffusion model spreads its notes evenly: 57% land on the scale for major requests, which
-is chance (7 of 12 pitch classes), although 86% fit the key detected in its own piece.
+second diffusion version spreads its notes evenly: 57% land on the scale for major
+requests, which is chance (7 of 12 pitch classes), although 86% fit the key detected in its
+own piece. With key planes, 96% do; the remaining gap is that it favours the second and
+sixth degrees over the tonic triad, so the key finder often hears a neighbouring key.
 
 ![Key match by model, and where the notes fall relative to the requested tonic](docs/figures/error_analysis.png)
 
-![One PDMX request (D major; cello, violin and strings) written by a person, by Grand and by Canvas; orange notes are outside the requested key](docs/figures/pianorolls.png)
+![One PDMX request (D major; cello, violin and strings) written by a person, by Grand and by the second and third diffusion versions; orange notes are outside the requested key](docs/figures/pianorolls.png)
 
 The web app offers these models by name under the text box. The choice is remembered in
 the browser, and the caption under the piano roll names the model that wrote the piece.
 
 | Name in the app | Mode | Model |
 |---|---|---|
-| Cantabile | melody | 26.0M Transformer, MidiCaps + PDMX (default) |
-| Sketch | melody | 26.0M Transformer, MidiCaps only |
-| Echo | melody | 24M GRU baseline |
+| Cantabile | melody | 26.0M Transformer, MidiCaps + PDMX |
 | Grand | band | 87M Transformer, MidiCaps + PDMX (default on a GPU) |
 | Chamber | band | 26.5M Transformer, MidiCaps + PDMX (default on a CPU) |
-| Garage | band | 26.5M Transformer, MidiCaps only |
-| Canvas | band | diffusion U-Net (GPU only) |
+| Canvas | band | diffusion U-Net with key planes, experimental (GPU only) |
+
+The other models in the tables above (MidiCaps-only versions, the GRU, the first two
+diffusion versions) are kept as comparisons in the models-v2 release.
 
 **Parser** (1,500 test rows: 1,000 held-out MidiCaps captions, 500 template queries)
 
@@ -184,8 +208,37 @@ Prompting alone does not work at this model size. LoRA fine-tuning (8.8M trainab
 parameters, 2.6 hours) makes the 0.5B model the most accurate parser, with almost no
 invented fields, and the app uses it.
 
+**Speed and reliability on a fresh machine**
+
+`pixi run benchmark` sends requests to the app the way the web page does: every model in
+the picker, six typical descriptions with one and two versions, 14 edge cases, four versions
+on the largest model, and three concurrent requests. The repository was cloned on two
+machines that had never run it, set up with the Quick Start commands, and benchmarked on
+the CPU (results in [docs/results/benchmark/](docs/results/benchmark/)).
+
+| | Windows laptop, Ryzen 9 7945HX (16 threads) | Linux server, EPYC 9554 (8 cores) |
+|---|---|---|
+| clone, install and model download | 3 min* | 1 min, pixi included |
+| app start until it can compose | 32 s | 11 s |
+| requests that succeeded | 97 / 97 | 97 / 97 |
+| reading a new description (Qwen + LoRA) | 7.4 s (max 10.3) | 9.9 s (max 12.1) |
+| one melody version, Cantabile | 2.4 s (max 6.5) | 1.9 s (max 3.9) |
+| one band version, Chamber (26.5M) | 11.4 s (max 33.9) | 6.0 s (max 18.3) |
+| one band version, Grand (87M) | 23.7 s (max 47.1) | 14.8 s (max 31.1) |
+| Grand, four versions (the slowest request) | 162 s | 105 s |
+| peak memory | 3.6 GB | 5.4 GB |
+
+\* The laptop reused packages pixi had downloaded before; the server started from nothing.
+
+Every request succeeded, including the edge cases (empty, 500-character, unrelated and
+non-English text, a lyrics request, six instruments, 32 bars, unknown model names), which
+get music or a clear error message. Generation time is bounded, because the grammar stops
+at the requested number of bars, but it grows with the number of notes: a dense band piece
+takes three times as long as a sparse one. Repeated descriptions skip the parser, whose
+answers are cached.
+
 `pixi run listening` builds blind listening pages that mix real test excerpts with
-generated pieces; the app links to them at the bottom of the page. With
+generated pieces; once built, the app links to them at the bottom of the page. With
 `--compare-checkpoint` they put a model before and after fine-tuning next to the real
 excerpt.
 

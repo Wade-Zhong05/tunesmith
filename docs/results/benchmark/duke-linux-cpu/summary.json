@@ -1,0 +1,254 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-43-generic",
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "cpu": "AMD EPYC 9554 64-Core Processor",
+    "logical_cores": 128,
+    "torch_threads": 8,
+    "ram_gb": 1128.8,
+    "device": "cpu"
+  },
+  "startup_s": {
+    "imports": 1.09,
+    "app_init": 5.26,
+    "first_parse": 9.1
+  },
+  "parser": "lm-lora",
+  "models": {
+    "ensemble/chamber": {
+      "load_s": 8.516,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 6.91,
+        "p90": 14.04,
+        "max": 18.48
+      },
+      "n2": {
+        "n": 6,
+        "median": 12.11,
+        "p90": 12.86,
+        "max": 13.11
+      }
+    },
+    "ensemble/garage": {
+      "load_s": 8.84,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 7.62,
+        "p90": 12.34,
+        "max": 17.83
+      },
+      "n2": {
+        "n": 6,
+        "median": 8.72,
+        "p90": 11.19,
+        "max": 12.8
+      }
+    },
+    "ensemble/grand": {
+      "load_s": 43.403,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 26.11,
+        "p90": 31.25,
+        "max": 38.05
+      },
+      "n2": {
+        "n": 6,
+        "median": 27.05,
+        "p90": 37.59,
+        "max": 49.15
+      }
+    },
+    "melody/cantabile": {
+      "load_s": 13.426,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 11.81,
+        "p90": 12.84,
+        "max": 13.52
+      },
+      "n2": {
+        "n": 6,
+        "median": 3.15,
+        "p90": 5.21,
+        "max": 7.9
+      }
+    },
+    "melody/echo": {
+      "load_s": 2.024,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 2.21,
+        "p90": 2.99,
+        "max": 4.25
+      },
+      "n2": {
+        "n": 6,
+        "median": 2.72,
+        "p90": 4.82,
+        "max": 5.54
+      }
+    },
+    "melody/sketch": {
+      "load_s": 2.681,
+      "ok": 12,
+      "requests": 12,
+      "n1": {
+        "n": 6,
+        "median": 2.48,
+        "p90": 3.41,
+        "max": 8.5
+      },
+      "n2": {
+        "n": 6,
+        "median": 4.4,
+        "p90": 6.89,
+        "max": 8.61
+      }
+    }
+  },
+  "skipped": [
+    {
+      "mode": "ensemble",
+      "model": "canvas",
+      "reason": "needs a GPU"
+    }
+  ],
+  "edge_cases": [
+    {
+      "case": "empty text",
+      "status": 200,
+      "ok": true,
+      "wall_s": 0.859,
+      "detail": ""
+    },
+    {
+      "case": "500 characters",
+      "status": 200,
+      "ok": true,
+      "wall_s": 13.488,
+      "detail": ""
+    },
+    {
+      "case": "over the 500-character limit",
+      "status": 422,
+      "ok": true,
+      "wall_s": 0.002,
+      "detail": "text longer than 500 characters"
+    },
+    {
+      "case": "unrelated text",
+      "status": 200,
+      "ok": true,
+      "wall_s": 9.761,
+      "detail": ""
+    },
+    {
+      "case": "non-English text",
+      "status": 200,
+      "ok": true,
+      "wall_s": 13.701,
+      "detail": ""
+    },
+    {
+      "case": "contradictory request",
+      "status": 200,
+      "ok": true,
+      "wall_s": 11.486,
+      "detail": ""
+    },
+    {
+      "case": "lyrics request",
+      "status": 200,
+      "ok": true,
+      "wall_s": 13.445,
+      "detail": ""
+    },
+    {
+      "case": "lyrics mode",
+      "status": 400,
+      "ok": true,
+      "wall_s": 0.001,
+      "detail": "lyrics mode is coming later; the instrumental version comes first"
+    },
+    {
+      "case": "six instruments",
+      "status": 200,
+      "ok": true,
+      "wall_s": 14.851,
+      "detail": ""
+    },
+    {
+      "case": "32 bars",
+      "status": 200,
+      "ok": true,
+      "wall_s": 17.641,
+      "detail": ""
+    },
+    {
+      "case": "unknown model",
+      "status": 400,
+      "ok": true,
+      "wall_s": 0.002,
+      "detail": "unknown melody model 'nobody'"
+    },
+    {
+      "case": "malformed model name",
+      "status": 422,
+      "ok": true,
+      "wall_s": 0.001,
+      "detail": "[{'type': 'string_pattern_mismatch', 'loc': ['body', 'model'], 'msg': \"String should match pattern '^[a-z0-9_-]+$'\", 'in"
+    },
+    {
+      "case": "too many versions",
+      "status": 422,
+      "ok": true,
+      "wall_s": 0.002,
+      "detail": "[{'type': 'less_than_equal', 'loc': ['body', 'n'], 'msg': 'Input should be less than or equal to 4', 'input': 9, 'ctx': "
+    },
+    {
+      "case": "canvas: needs a GPU",
+      "status": 400,
+      "ok": true,
+      "wall_s": 0.002,
+      "detail": "the Canvas model needs a GPU"
+    }
+  ],
+  "worst_case": [
+    {
+      "mode": "melody",
+      "model": "cantabile",
+      "n": 4,
+      "wall_s": 18.221,
+      "ok": true
+    },
+    {
+      "mode": "ensemble",
+      "model": "grand",
+      "n": 4,
+      "wall_s": 105.322,
+      "ok": true
+    }
+  ],
+  "concurrent": {
+    "requests": 3,
+    "all_ok": true,
+    "total_s": 7.13
+  },
+  "requests": 97,
+  "failures": [],
+  "peak_memory_gb": 5.43,
+  "total_minutes": 16.9
+}

@@ -10,7 +10,8 @@ pixi install            # CPU
 pixi install -e cuda    # PyTorch with CUDA 12.6, for training and fast inference
 ```
 
-Add `-e cuda` to any task to run it on the GPU. Without pixi, install PyTorch, run
+The web app selects a working GPU environment automatically; add `-e cuda` to other
+tasks to run them on the GPU. Without pixi, install PyTorch, run
 `pip install -r requirements.txt`, and start the modules listed under `[tool.pixi.tasks]`
 in `pyproject.toml` with `python -m`.
 
@@ -21,7 +22,7 @@ pixi run download-models --all
 ```
 
 This downloads the `models-v2` GitHub release (the melody and band composers
-fine-tuned on PDMX, the 87M band model, the coordinate diffusion model, the
+fine-tuned on PDMX, the 87M band model, the diffusion model with key planes, the
 MidiCaps-only composers, the GRU, bigram baselines and the LoRA adapter), plus the
 Qwen2.5-0.5B base model and the MuseScore SoundFont from their original sources.
 Every file is checked against the SHA-256 hashes in `configs/model_release.yaml`,
@@ -36,7 +37,8 @@ baseline.
 ## Run
 
 ```bash
-pixi run app                                         # web app at http://127.0.0.1:8000
+pixi run app                                         # automatic GPU/CPU, http://127.0.0.1:8000
+pixi run app --device cpu                            # force CPU mode
 pixi run generate "an epic brass theme at 140 bpm" --n 2
 pixi run generate "a calm piece for strings and harp, no drums" --mode ensemble
 pixi run parse "a playful flute tune in D major"
@@ -46,8 +48,11 @@ pixi run smoke                                       # tiny synthetic training r
 
 On Windows, `start_tunesmith.bat` does all of this in one step: it installs pixi and the
 environment, downloads missing models, starts the app on the first free port from 8000
-and opens the browser. It uses the CUDA environment when an NVIDIA driver is found; run
-`start_tunesmith.bat cpu` to stay on the CPU.
+and opens the browser. Both this launcher and `pixi run app` prefer the GPU, checking
+an actual CUDA operation before using it. If CUDA setup or the GPU check fails, they
+fall back to the CPU. Run `start_tunesmith.bat cpu` or `pixi run app --device cpu` to
+stay on the CPU. The page footer reports the device actually in use. GPU models such
+as Canvas become available only when that device is CUDA.
 
 The app reads descriptions with the LoRA parser (`parser: lm` in `configs/app.yaml`).
 A new description takes about 0.5 s on a GPU and 7–10 s on a CPU; repeated ones are
@@ -135,6 +140,13 @@ The second diffusion version adds pitch and beat coordinate inputs and trains wi
 pixi run -e cuda train-diffusion --config configs/diffusion_ensemble_coord.yaml
 ```
 
+The third version adds the requested key as input planes and starts from the second
+(30,000 steps, about 2.8 hours on an A5000):
+
+```bash
+pixi run -e cuda train-diffusion --config configs/diffusion_ensemble_key.yaml
+```
+
 The app uses `ensemble_checkpoint` (the 87M fine-tune) on a GPU and
 `ensemble_checkpoint_cpu` (the 26.5M fine-tune) on a CPU, and falls back to the
 MidiCaps-only models when the fine-tuned ones are missing.
@@ -151,6 +163,10 @@ pixi run listening --mode ensemble --checkpoint models/composer/ensemble-ref/bes
 pixi run -e cuda listening --mode ensemble --checkpoint models/composer/ensemble-ref/best.pt --compare-checkpoint models/composer/ensemble-ref-pdmx/best.pt --data-dir data/processed/pdmx_ensemble --out-dir outputs/app/listening/pdmx_study/pdmx/ensemble --seed 0
 ```
 
+`pixi run benchmark` measures start-up, speed, memory and error handling of the app on the
+current machine and writes `outputs/benchmark/<machine>/` (`--quick` for the default models
+only). The README reports it for two fresh machines.
+
 `pixi run notebook` opens `notebooks/analysis.ipynb`, which rebuilds the README figures
 from the training logs (`pixi run download-models --with-training-runs`) and from
 `outputs/eval/pdmx_study/`, or from the copies in `docs/results/` when that folder is
@@ -161,6 +177,14 @@ Results are written to `outputs/eval/<name>/` and `outputs/eval_parser/<name>/`.
 
 ## Troubleshooting
 
+- On Windows, the Qwen base-model downloader uses regular HTTP by default to avoid
+  Xet file-write errors seen in setup checks. An explicit `HF_HUB_DISABLE_XET` value
+  takes precedence ([Hugging Face documentation](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfhubdisablexet)).
+- The Compose button reads "Loading 12 s" right after start: the app is loading the
+  language model and the composers, which takes about half a minute on a CPU. Pressing
+  Compose with an empty box writes the example shown in it.
+- A request takes a minute or more: on a CPU, Grand (87M) and four versions are slow
+  (README, speed table). Choose Chamber or fewer versions, or use `pixi run -e cuda app`.
 - `torch.cuda.is_available()` is False in the cuda environment: update the NVIDIA driver.
   No CUDA toolkit is needed.
 - Hugging Face is unreachable: download the data and the Qwen model on another network

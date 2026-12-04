@@ -122,11 +122,17 @@ and a uniform model. All of them decode with the same grammar.
 
 **Diffusion composer.** It generates a whole 8-bar 4/4 piece at once as a piano roll of
 shape 9 x 128 x 96: onset and sustain channels for four instrument slots plus a drum
-channel, 128 sixteenth-note frames, 96 pitches. A U-Net (26.6M; 64 to 256 channels,
-self-attention at the coarsest level) predicts the noise. It is conditioned on the
+channel, 128 sixteenth-note frames, 96 pitches. A U-Net (28M; 64 to 256 channels,
+self-attention at the two coarsest levels) predicts the noise. It is conditioned on the
 same control tokens, which scale and shift every residual block. Training uses a cosine
-schedule with 1,000 steps on 570K 4/4 windows. Sampling uses 50 DDIM steps with guidance.
-At every step, cells outside the allowed instruments and ranges are switched off, and
+schedule with 1,000 steps on 570K 4/4 windows; sampling is ancestral over all 1,000 steps
+with classifier-free guidance (50 deterministic DDIM steps made pieces three times too
+dense). There are three versions. The first ignored the requested key. The second added
+pitch and beat coordinate planes (CoordConv) and still ignored it, because the key reached
+the network only as one global vector. The third adds the requested key as two input
+planes aligned with the pitch axis, the rows of the scale and of the tonic, the way
+Polyffusion and cascaded whole-song diffusion give their conditions to the network as
+images. It starts from the second version with the new input channels at zero. At every step, cells outside the allowed instruments and ranges are switched off, and
 cells the user wants to keep are reset, which is how it rewrites chosen bars or writes
 new parts around a kept one.
 

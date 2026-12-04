@@ -1,0 +1,17 @@
+host compsci-cluster-fitz-39, scratch /tmp/fz88/tunesmith-fresh-13984838 (/tmp free 563G), cpus 8
+Model name:                              AMD EPYC 9554 64-Core Processor
+STEP network 1796095155 22:19:15
+github 200
+STEP pixi 1796095155 22:19:15
+pixi 0.85.0
+STEP clone 1796095156 22:19:16
+commit 68af0da Add analysis notebook and figures, and tidy the repository layout
+STEP install 1796095157 22:19:17
+STEP download 1796095181 22:19:41
+STEP app_start 1796095201 22:20:01
+STEP app_page_ready 1796095202 22:20:02
+STEP app_models_ready 1796095212 22:20:12
+first request HTTP 200 in 12.242469s
+STEP app_first_request_done 1796095224 22:20:24
+STEP benchmark 1796095228 22:20:28
+STEP done 1796096243 22:37:23

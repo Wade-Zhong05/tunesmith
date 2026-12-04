@@ -13,14 +13,15 @@ Every file is checked against the SHA-256 hashes in `configs/model_release.yaml`
 
 | Path | Model | Name in the app |
 |---|---|---|
-| `composer/transformer-ref-pdmx/` | 26.0M melody Transformer, MidiCaps then PDMX | Cantabile (default) |
-| `composer/transformer-ref/` | 26.0M melody Transformer, MidiCaps only | Sketch |
-| `composer/gru-base/` | 24.4M melody GRU baseline | Echo |
+| `composer/transformer-ref-pdmx/` | 26.0M melody Transformer, MidiCaps then PDMX | Cantabile |
+| `composer/transformer-ref/` | 26.0M melody Transformer, MidiCaps only | comparison |
+| `composer/gru-base/` | 24.4M melody GRU baseline | comparison |
 | `composer/ensemble-medium-pdmx/` | 87M band Transformer, MidiCaps then PDMX | Grand (default on a GPU) |
 | `composer/ensemble-ref-pdmx/` | 26.5M band Transformer, MidiCaps then PDMX | Chamber (default on a CPU) |
-| `composer/ensemble-ref/` | 26.5M band Transformer, MidiCaps only | Garage |
-| `diffusion/ensemble-unet-coord/` | 28.0M diffusion U-Net with coordinate inputs | Canvas (GPU only) |
-| `composer/ensemble-medium/`, `composer/ensemble-large-pdmx/`, `composer/ensemble-ref-pdmx-scratch/`, `diffusion/ensemble-unet/` | comparison models of the PDMX study (optional) | — |
+| `composer/ensemble-ref/` | 26.5M band Transformer, MidiCaps only | comparison |
+| `diffusion/ensemble-unet-key/` | 28.0M diffusion U-Net with coordinate and key inputs | Canvas (experimental, GPU only) |
+| `diffusion/ensemble-unet-coord/` | 28.0M diffusion U-Net with coordinate inputs | comparison (optional) |
+| `composer/ensemble-medium/`, `composer/ensemble-large-pdmx/`, `composer/ensemble-ref-pdmx-scratch/`, `diffusion/ensemble-unet/` | comparison models of the PDMX study (optional) | comparison |
 | `baselines/` | bigram baselines | — |
 | `parser/lora-r16-v2/` | LoRA adapter for Qwen2.5-0.5B-Instruct | — |
 | `parser/base/`, `soundfonts/` | Qwen2.5-0.5B-Instruct and the MuseScore General SoundFont, from their original sources | — |
