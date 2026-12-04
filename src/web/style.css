@@ -84,6 +84,8 @@ textarea {
 }
 textarea::placeholder { color: #a5a49e; }
 textarea:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 4px var(--orange-wash); }
+textarea.needs-text { border-color: var(--orange); }
+textarea.needs-text::placeholder { color: var(--orange-deep); }
 .go {
   min-width: 148px; border: 0; border-radius: 14px; padding: 0 26px; cursor: pointer;
   background: var(--orange); color: #fff; font: 700 18px var(--font); letter-spacing: 0.005em;

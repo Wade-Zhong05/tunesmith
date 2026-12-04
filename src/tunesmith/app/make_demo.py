@@ -2,8 +2,9 @@
 
     pixi run make-demo
 
-Composes a few ensemble candidates with the trained ensemble composer, keeps the liveliest one
-(least repetitive, most distinct pitches), then writes
+Composes several band candidates with the app's default band model and app settings, keeps
+the one closest to real band pieces (every requested part present, at least 95% of the notes
+in the requested key, repetition and polyphony in the range of real music), then writes
 src/web/demo/demo.json (the same shape as an /api/generate response, with local file names)
 and src/web/demo/demo.wav (mono, 22.05 kHz, to keep the file small).
 
@@ -20,32 +21,42 @@ from ..pipeline import TuneSmith
 from ..render.render import render_wav
 from ..render.synth import read_wav, write_wav
 
-TEXT = "an upbeat pop song with piano, electric guitar and bass, with drums"
+TEXT = "an upbeat pop song in C major with piano, electric guitar and bass, with drums"
 
 
 def _variety(piece: dict) -> int:
     return len({n["pitch"] for n in piece["notes"]["notes"] if not n.get("drum")})
 
 
+def _score(piece: dict) -> tuple:
+    """Higher is better: hard requirements first, then closeness to real band windows
+    (README: repetition about 0.2, about 2.8 notes sounding at once), then variety."""
+    m = piece["metrics"]
+    ok = (m.get("instrument_recall", 1.0) >= 1.0 and m.get("drums_match", True) is not False
+          and m.get("in_scale", 1.0) >= 0.95 and 0.1 <= m.get("repetition", 0.0) <= 0.45)
+    return ok, bool(m.get("key_match")), -abs((m.get("polyphony") or 0.0) - 2.8), _variety(piece)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--text", default=TEXT)
     ap.add_argument("--seed", type=int, default=11)
-    ap.add_argument("--candidates", type=int, default=6)
+    ap.add_argument("--candidates", type=int, default=8)
     ap.add_argument("--device", default="auto")
     args = ap.parse_args(argv)
 
     cfg = load_yaml("configs/app.yaml")
     cfg.update(device=args.device, output_dir="outputs/demo")
     smith = TuneSmith(cfg)
-    res = smith.compose(args.text, n=args.candidates, seed=args.seed, mode="ensemble", temperature=0.9,
-                        top_p=0.92, render=False)
+    res = smith.compose(args.text, n=args.candidates, seed=args.seed, mode="ensemble", render=False)
     out = ROOT / "src" / "web" / "demo"
     out.mkdir(parents=True, exist_ok=True)
     for i, p in enumerate(res["pieces"]):
-        print(f"candidate {i}: repetition {p['metrics'].get('repetition')}, {_variety(p)} distinct pitches")
-    piece = max(res["pieces"], key=lambda p: (p["metrics"].get("repetition", 1.0) <= 0.6, _variety(p),
-                                               -p["metrics"].get("repetition", 1.0)))
+        m = p["metrics"]
+        print(f"candidate {i}: key {m.get('detected_key')}, in key {m.get('in_scale', 0):.2f}, "
+              f"repetition {m.get('repetition', 0):.2f}, polyphony {m.get('polyphony') or 0:.2f}, "
+              f"{_variety(p)} distinct pitches, score {_score(p)}")
+    piece = max(res["pieces"], key=_score)
     from symusic import Score
 
     score = Score(str(smith.out_dir / piece["midi"]))

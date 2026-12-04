@@ -5,7 +5,7 @@ cd /d "%~dp0"
 
 rem One-click launcher for Windows: installs pixi and the Python environment if needed,
 rem downloads the trained models on the first run, starts the web app and opens it.
-rem   start_tunesmith.bat       uses the GPU when an NVIDIA driver is present
+rem   start_tunesmith.bat       prefers a working NVIDIA GPU, otherwise uses the CPU
 rem   start_tunesmith.bat cpu   always uses the CPU
 rem Set TUNESMITH_NO_BROWSER=1 to start without opening the browser.
 
@@ -32,6 +32,8 @@ echo [1/4] pixi is ready.
 
 rem 2. Python environment
 set "PIXI_ENV=default"
+set "DEVICE_ARGS="
+if /I "%~1"=="cpu" set "DEVICE_ARGS=--device cpu"
 if /I not "%~1"=="cpu" (
     where nvidia-smi >nul 2>nul && nvidia-smi >nul 2>nul && set "PIXI_ENV=cuda"
 )
@@ -40,7 +42,16 @@ if "%PIXI_ENV%"=="cuda" (
 ) else (
     echo [2/4] Preparing the CPU environment, which takes a while the first time ...
 )
-pixi install -e %PIXI_ENV%
+if "%PIXI_ENV%"=="cuda" (
+    pixi install --locked -e cuda
+    if errorlevel 1 (
+        echo The GPU environment could not be prepared. Falling back to CPU ...
+        set "PIXI_ENV=default"
+        pixi install --locked
+    )
+) else (
+    pixi install --locked
+)
 if errorlevel 1 (
     echo The environment could not be installed. Check the internet connection and try again.
     pause
@@ -49,9 +60,9 @@ if errorlevel 1 (
 
 rem 3. Trained models
 set "NEED_MODELS="
-for %%f in ("models\composer\transformer-ref\best.pt" "models\composer\ensemble-ref\best.pt" "models\parser\lora-r16-v2\adapter_model.safetensors" "models\parser\base\Qwen2.5-0.5B-Instruct\model.safetensors" "models\soundfonts\MuseScore_General.sf3") do if not exist %%f set "NEED_MODELS=1"
+for %%f in ("models\composer\transformer-ref-pdmx\best.pt" "models\composer\ensemble-ref-pdmx\best.pt" "models\parser\lora-r16-v2\adapter_model.safetensors" "models\parser\base\Qwen2.5-0.5B-Instruct\model.safetensors" "models\soundfonts\MuseScore_General.sf3") do if not exist %%f set "NEED_MODELS=1"
 if defined NEED_MODELS (
-    echo [3/4] Downloading the trained models, about 1.3 GB. This only happens once ...
+    echo [3/4] Downloading the trained models, about 2 GB. This only happens once ...
     pixi run -e %PIXI_ENV% download-models --all
     if errorlevel 1 echo The download did not finish. The app will still start, but may use simple baselines.
 ) else (
@@ -71,7 +82,7 @@ if not defined TUNESMITH_NO_BROWSER (
 echo [4/4] Starting tunesmith at %URL%
 echo       The browser opens when the app is ready. Close this window to stop it.
 echo.
-pixi run -e %PIXI_ENV% app --port %PORT%
+pixi run --locked -e %PIXI_ENV% app %DEVICE_ARGS% --port %PORT%
 echo.
 echo tunesmith has stopped.
 pause

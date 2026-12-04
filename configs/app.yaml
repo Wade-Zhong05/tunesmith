@@ -18,7 +18,9 @@ ensemble_fallback:
   - models/composer/ensemble-ref/best.pt                            # MidiCaps only (models-v1 release)
 fallback_composer: markov     # used when the checkpoint is missing: markov | random
 
-# Models the user can pick in the web page; the checkpoints above decide the default.
+# Models the user can pick in the web page; the checkpoints above decide the default. The other
+# trained models (MidiCaps-only versions, the GRU, the first diffusion model) are comparisons in
+# the README evaluation and the models-v2 release.
 # A list of checkpoints means "the first one that exists". gpu_only models are offered
 # only when the app runs on a GPU.
 models:
@@ -27,14 +29,6 @@ models:
       name: Cantabile
       checkpoint: models/composer/transformer-ref-pdmx/best.pt
       about: 26M Transformer trained on MidiCaps, then on human-written PDMX scores. Follows the key most closely.
-    - id: sketch
-      name: Sketch
-      checkpoint: models/composer/transformer-ref/best.pt
-      about: 26M Transformer trained on MidiCaps alone, the first melody model.
-    - id: echo
-      name: Echo
-      checkpoint: models/composer/gru-base/best.pt
-      about: 24M GRU, the recurrent baseline the Transformer was compared with.
   ensemble:
     - id: grand
       name: Grand
@@ -44,14 +38,10 @@ models:
       name: Chamber
       checkpoint: models/composer/ensemble-ref-pdmx/best.pt
       about: 26M Transformer trained on MidiCaps, then on PDMX scores. Nearly as good and twice as fast.
-    - id: garage
-      name: Garage
-      checkpoint: models/composer/ensemble-ref/best.pt
-      about: 26M Transformer trained on MidiCaps alone, the first band model.
     - id: canvas
       name: Canvas
-      checkpoint: [models/diffusion/ensemble-unet-coord/best.pt, models/diffusion/ensemble-unet/best.pt]
-      about: Experimental diffusion model that paints all 8 bars of 4/4 at once instead of note by note.
+      checkpoint: [models/diffusion/ensemble-unet-key/best.pt, models/diffusion/ensemble-unet-coord/best.pt, models/diffusion/ensemble-unet/best.pt]
+      about: Experimental diffusion model that paints all 8 bars of 4/4 at once instead of note by note. Follows the key less closely than Grand and Chamber.
       gpu_only: true
 device: auto                  # auto | cpu | cuda
 
@@ -67,6 +57,7 @@ defaults:
   top_p: 1.0                  # lower values made melodies much more repetitive (README, composer results)
   cfg_scale: 1.5
   key_bias: 1.0               # logit penalty for out-of-key pitches (0 = off)
+  melody_repetition_penalty: 1.5  # soft penalty after two exact phrase occurrences; 0 = off
 
 render:
   soundfont: models/soundfonts/MuseScore_General.sf3   # optional; numpy synth if missing

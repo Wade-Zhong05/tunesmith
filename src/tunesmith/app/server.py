@@ -96,6 +96,8 @@ def create_app(config: str | dict[str, Any] = "configs/app.yaml", smith=None) ->
                 state["smith"] = TuneSmith(cfg)
             return state["smith"]
 
+    app.state.get_smith = get_smith  # main() warms the models up before the first visit
+
     @app.exception_handler(Exception)
     async def on_error(request: Request, exc: Exception):  # never leak stack traces to the client
         log.exception("unhandled error on %s", request.url.path)
@@ -153,14 +155,49 @@ def create_app(config: str | dict[str, Any] = "configs/app.yaml", smith=None) ->
 
 
 def main(argv: list[str] | None = None) -> None:
+    import subprocess
+    import sys
+
     import uvicorn
 
+    argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="configs/app.yaml")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--device", choices=("auto", "cpu", "cuda"),
+                    help="Prefer a working GPU automatically, or force CPU/CUDA")
     args = ap.parse_args(argv)
-    uvicorn.run(create_app(args.config), host=args.host, port=args.port)
+    cfg = load_yaml(args.config)
+    device = args.device or cfg.get("device", "auto")
+    if device == "auto":
+        from .runtime import select_runtime
+
+        device, command = select_runtime()
+        if command is not None:
+            # An explicit device prevents the child from selecting an environment again.
+            try:
+                code = subprocess.call([*command, "-m", "tunesmith.app.server", *argv,
+                                        "--device", device], cwd=ROOT)
+            except KeyboardInterrupt:
+                code = 130
+            raise SystemExit(code)
+    cfg["device"] = device
+    app = create_app(cfg)
+
+    def warm_up() -> None:
+        # Load the parser and the default composers while the server starts, so the first page
+        # visit and the first piece do not wait for them (about half a minute on a CPU).
+        smith = app.state.get_smith()
+        for mode in COMPOSER_MODES:
+            try:
+                smith.composer(mode)
+            except Exception:  # the first request reports the problem
+                log.exception("could not load the %s composer", mode)
+        log.info("models loaded")
+
+    threading.Thread(target=warm_up, daemon=True, name="warm-up").start()
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

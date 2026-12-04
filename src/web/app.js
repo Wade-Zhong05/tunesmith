@@ -2,6 +2,12 @@
 // AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10; ensemble mode 2026-11-22;
 // redesigned 2026-11-23; music-driven animations 2026-11-24. See ATTRIBUTION.md.
 
+// Grey text in the empty box: what to write, not an example that looks like a request.
+const HINTS = {
+  melody: "Describe the melody you want to hear: instrument, key, tempo, mood",
+  ensemble: "Describe the band piece: instruments, style, mood, with or without drums",
+};
+
 const EXAMPLES = {
   melody: [
     "a gentle piano waltz in A minor, slow and a little sad",
@@ -289,7 +295,8 @@ function applyMode() {
     const label = document.querySelector(`.ov-${f}`);
     if (label) label.hidden = ens;
   }
-  $("#text").placeholder = EXAMPLES[mode()][0];
+  $("#text").placeholder = HINTS[mode()];
+  $("#text").classList.remove("needs-text");
   showTries();
   moveModeLine();
   showModelNotice();
@@ -357,7 +364,7 @@ function describe(piece, m) {
   let s = `${mt.n_notes} notes over ${mt.bars} bars in ${mt.meter || "free time"}`;
   if (mt.detected_key) s += `, sounding like ${mt.detected_key}`;
   if (m === "ensemble" && mt.polyphony != null) s += `, with about ${mt.polyphony.toFixed(1)} notes sounding at once`;
-  else if (mt.in_scale != null) s += `; ${Math.round(mt.in_scale * 100)}% of the notes are in the requested key`;
+  if (mt.in_scale != null) s += `; ${Math.round(mt.in_scale * 100)}% of the notes are in the requested key`;
   return s + ".";
 }
 
@@ -616,8 +623,12 @@ async function compose() {
   const overrides = readOverrides();
   const m = mode();
   if (!text && !Object.keys(overrides).length) {
-    $("#status").textContent = "Describe the music first, or choose settings under More control.";
-    $("#text").focus();
+    const box = $("#text");
+    box.placeholder = "Type a description first, or pick one of the examples below";
+    box.classList.add("needs-text");
+    box.focus();
+    box.addEventListener("input", () => { box.classList.remove("needs-text"); box.placeholder = HINTS[mode()]; },
+      { once: true });
     return;
   }
   const body = {
@@ -629,7 +640,13 @@ async function compose() {
   if (state.choice[m]) body.model = state.choice[m];
   $("#go").disabled = true;
   $("#go").textContent = "Composing";
-  $("#status").textContent = m === "ensemble" ? "Writing the parts" : "Writing the melody";
+  const waiting = m === "ensemble" ? "Writing the parts" : "Writing the melody";
+  const started = Date.now();
+  $("#status").textContent = waiting;
+  // Show the elapsed time, so a long request on a CPU does not look stuck.
+  const clock = setInterval(() => {
+    $("#status").textContent = `${waiting} (${Math.round((Date.now() - started) / 1000)} s)`;
+  }, 1000);
   titleLoop(true);
   audio.pause();
   try {
@@ -640,6 +657,7 @@ async function compose() {
   } catch (e) {
     $("#status").textContent = `Nothing was composed: ${e.message}.`;
   } finally {
+    clearInterval(clock);
     titleLoop(false);
     $("#go").disabled = false;
     $("#go").textContent = "Compose";
@@ -728,12 +746,40 @@ async function init() {
     }
   });
   window.addEventListener("resize", () => { moveModeLine(); drawStrings(); if (!state.raf) draw(); });
-  try { buildControls(await api("/api/options")); } catch (e) { /* the menus stay empty */ }
   applyMode();
   try { showResult(await api("demo/demo.json"), {}, { demo: true }); } catch (e) { /* no demo piece */ }
-  try { showModelStatus(await api("/api/health")); } catch (e) {
+  showListeningLinks();
+  await loadOptions();
+}
+
+// The server loads its models when it starts (about half a minute on a CPU). The page is
+// usable meanwhile; Compose waits and counts the seconds until /api/options answers.
+async function loadOptions() {
+  const go = $("#go");
+  const started = Date.now();
+  const tick = () => { go.textContent = `Loading ${Math.round((Date.now() - started) / 1000)} s`; };
+  go.disabled = true;
+  tick();
+  const clock = setInterval(tick, 1000);
+  try {
+    buildControls(await api("/api/options"));
+    applyMode();
+    showModelStatus(await api("/api/health"));
+  } catch (e) {
     $("#model-status").textContent = "The tunesmith server is not reachable. Start it with pixi run app.";
+  } finally {
+    clearInterval(clock);
+    go.disabled = false;
+    go.textContent = "Compose";
   }
+}
+
+// The blind listening pages exist only after `pixi run listening` (SETUP.md); hide the links until then.
+async function showListeningLinks() {
+  const links = [...document.querySelectorAll("#listening a")];
+  const found = await Promise.all(links.map((a) =>
+    fetch(a.getAttribute("href"), { method: "HEAD" }).then((r) => r.ok).catch(() => false)));
+  $("#listening").hidden = !found.every(Boolean);
 }
 
 init();
