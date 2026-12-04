@@ -10,7 +10,8 @@ checkpoint a mode falls back to its bigram baseline (if fitted) or the random ba
 and says so in the result.
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10; ensemble mode
-added 2026-11-22. See ATTRIBUTION.md.
+added 2026-11-22. Melody loop-penalty integration: OpenAI Codex, 2026-12-04.
+See ATTRIBUTION.md.
 """
 
 from __future__ import annotations
@@ -279,10 +280,12 @@ class TuneSmith:
                 seqs = generate(comp.model, comp.tok, [attrs] * n,
                                 temperature=d.get("temperature", 1.0) if temperature is None else temperature,
                                 top_k=d.get("top_k", 0) if top_k is None else top_k,
-                                top_p=d.get("top_p", 0.95) if top_p is None else top_p,
+                                top_p=d.get("top_p", 1.0) if top_p is None else top_p,
                                 cfg_scale=(d.get("cfg_scale", 1.5) if cfg_scale is None else cfg_scale)
                                 if comp.trained else 1.0,
                                 key_bias=d.get("key_bias", 1.0) if key_bias is None else key_bias,
+                                repetition_penalty=d.get("melody_repetition_penalty", 0.0)
+                                if mode == "melody" and comp.trained else 0.0,
                                 seed=seed)
                 written = [(comp.tok.decode_for(ids, playback), comp.tok.count_bars(ids)) for ids in seqs]
         t_gen = time.time() - t0 - t_parse

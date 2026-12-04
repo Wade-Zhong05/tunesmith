@@ -13,7 +13,8 @@ family share an onset, and EOS waits until every requested family has played (as
 as the last bar still has room).
 
 AI attribution: drafted with Claude Code (Claude Opus 5.5), 2026-11-10; ensemble grammar
-added 2026-11-22. See ATTRIBUTION.md.
+added 2026-11-22. Melody loop penalties: OpenAI Codex, 2026-12-04.
+See ATTRIBUTION.md.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from ..attributes import INSTRUMENTS, MAX_INSTRUMENTS, MusicAttributes, key_pitc
 from ..tokenizer import (DRUM_PROGRAM, PROGRAM_TO_FAMILY, T_BAR, T_DURATION, T_EOS, T_PITCH, T_PITCHDRUM,
                          T_POSITION, T_PROGRAM, T_SEP, T_TIMESIG, T_VELOCITY, TuneTokenizer)
 from .sampling_filters import sample_next
+from .repetition import MelodyRepetitionPenalty
 
 
 @dataclass
@@ -274,17 +276,24 @@ def generate(
     seed: Optional[int] = None,
     pitch_range: tuple[int, int] = (36, 96),
     max_empty_bars: Optional[int] = 1,
+    repetition_penalty: float = 0.0,
 ) -> list[list[int]]:
     """Generate one sequence per attribute set. Returns full id lists (prompt + music + EOS).
 
     With the grammar on, the piece starts with notes in bar 1 and never has more than
     `max_empty_bars` silent bars in a row (None lifts the limit).
+    `repetition_penalty` softly discourages excessive exact note/rhythm phrase
+    continuations in grammar-constrained monophonic melody mode. Zero preserves
+    historical decoding; ensemble accompaniment is unaffected.
     """
     model.eval()
     device = next(model.parameters()).device
     B = len(attrs_list)
     gram = RemiGrammar(tok, pitch_range)
     states = [gram.new_state(a, polyphonic, max_empty_bars) for a in attrs_list]
+    repeaters = ([MelodyRepetitionPenalty(repetition_penalty) for _ in states]
+                 if repetition_penalty and grammar and not tok.ensemble and not polyphonic else None)
+    pending_notes: list[Optional[tuple[int, int]]] = [None] * B
     prompts = [tok.prompt_ids(a) for a in attrs_list]
     use_cfg = cfg_scale != 1.0
     null_prompt = tok.null_prompt_ids()
@@ -306,6 +315,12 @@ def generate(
             step_logits = step_logits[B:] + cfg_scale * (step_logits[:B] - step_logits[B:])
         if bias is not None:
             step_logits = step_logits + bias
+        if repeaters is not None:
+            for b, st in enumerate(states):
+                if not st.done and st.last == T_POSITION:
+                    onset = (st.bars - 1) * st.ppb + st.pos
+                    for pitch, penalty in repeaters[b].penalties(onset).items():
+                        step_logits[b, pitch] -= penalty
         at_limit = cur_len + 1 >= max_len
         if grammar or at_limit:
             mask = torch.stack([
@@ -320,6 +335,14 @@ def generate(
             nxt[b] = tid
             if not st.done:
                 seqs[b].append(tid)
+                if repeaters is not None:
+                    kind = int(tok.types[tid])
+                    if kind == T_PITCH:
+                        pending_notes[b] = ((st.bars - 1) * st.ppb + st.pos, tid)
+                    elif kind == T_DURATION and pending_notes[b] is not None:
+                        onset, pitch = pending_notes[b]
+                        repeaters[b].add_note(onset, pitch, tid)
+                        pending_notes[b] = None
                 if grammar:
                     gram.update(st, tid)
                 elif tid == tok.eos_id:
