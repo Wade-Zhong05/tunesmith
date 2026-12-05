@@ -50,6 +50,9 @@ pixi run generate "an upbeat pop song with piano, electric guitar and bass, with
 
 Training and evaluation are covered in [SETUP.md](SETUP.md).
 
+The completed [self-assessment](docs/self_assessment.docx) is included in the repository.
+Submit the editable Word file separately on Gradescope with the repository link.
+
 ## Video Links
 
 - [Demo video (4 min 12 sec)](videos/demo.mp4)
