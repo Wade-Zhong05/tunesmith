@@ -3,44 +3,38 @@
 parser: lm                    # lm: Qwen2.5-0.5B + LoRA (README, parser results); rules: keyword baseline.
                               # Falls back to rules if the model cannot be loaded.
 parser_base: models/parser/base/Qwen2.5-0.5B-Instruct
-parser_adapter: models/parser/lora-r16-v2   # ignored if the folder does not exist
+parser_adapter: models/parser/qwen-lora    # ignored if the folder does not exist
 parser_mode: lora             # zero | few | lora (lora falls back to few if no adapter)
 
 # Composers fine-tuned on PDMX scores after MidiCaps pretraining (README, PDMX study).
-composer_checkpoint: models/composer/transformer-ref-pdmx/best.pt     # melody, 26.0M
-fallback_checkpoint:          # tried in order when composer_checkpoint is missing
-  - models/composer/transformer-ref/best.pt                         # MidiCaps only (models-v1 release)
-  - models/composer/gru-base/best.pt
-ensemble_checkpoint: models/composer/ensemble-medium-pdmx/best.pt     # band, 87M: best scores, used on a GPU
-ensemble_checkpoint_cpu: models/composer/ensemble-ref-pdmx/best.pt    # band, 26.5M: half the time, nearly the same scores
+composer_checkpoint: models/composer/cantabile/best.pt        # melody, 26.0M
+fallback_checkpoint: []
+ensemble_checkpoint: models/composer/grand/best.pt            # band, 87M: used on a GPU
+ensemble_checkpoint_cpu: models/composer/chamber/best.pt      # band, 26.5M: used on a CPU
 ensemble_fallback:
-  - models/composer/ensemble-ref-pdmx/best.pt
-  - models/composer/ensemble-ref/best.pt                            # MidiCaps only (models-v1 release)
-fallback_composer: markov     # used when the checkpoint is missing: markov | random
+  - models/composer/chamber/best.pt
+fallback_composer: random     # used when a current checkpoint is missing
 
-# Models the user can pick in the web page; the checkpoints above decide the default. The other
-# trained models (MidiCaps-only versions, the GRU, the first diffusion model) are comparisons in
-# the README evaluation and the models-v2 release.
-# A list of checkpoints means "the first one that exists". gpu_only models are offered
-# only when the app runs on a GPU.
+# Current app models, distributed by their names in models-v3. Historical comparison models
+# remain in models-v2 and are not used as app fallbacks. gpu_only models need a GPU.
 models:
   melody:
     - id: cantabile
       name: Cantabile
-      checkpoint: models/composer/transformer-ref-pdmx/best.pt
+      checkpoint: models/composer/cantabile/best.pt
       about: 26M Transformer trained on MidiCaps, then on human-written PDMX scores. Follows the key most closely.
   ensemble:
     - id: grand
       name: Grand
-      checkpoint: models/composer/ensemble-medium-pdmx/best.pt
+      checkpoint: models/composer/grand/best.pt
       about: 87M Transformer trained on MidiCaps, then on PDMX scores. The best results, but twice as slow.
     - id: chamber
       name: Chamber
-      checkpoint: models/composer/ensemble-ref-pdmx/best.pt
+      checkpoint: models/composer/chamber/best.pt
       about: 26M Transformer trained on MidiCaps, then on PDMX scores. Nearly as good and twice as fast.
     - id: canvas
       name: Canvas
-      checkpoint: [models/diffusion/ensemble-unet-key/best.pt, models/diffusion/ensemble-unet-coord/best.pt, models/diffusion/ensemble-unet/best.pt]
+      checkpoint: models/diffusion/canvas/best.pt
       about: Experimental diffusion model that paints all 8 bars of 4/4 at once instead of note by note. Follows the key less closely than Grand and Chamber.
       gpu_only: true
 device: auto                  # auto | cpu | cuda

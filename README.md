@@ -189,8 +189,14 @@ the browser, and the caption under the piano roll names the model that wrote the
 | Chamber | band | 26.5M Transformer, MidiCaps + PDMX (default on a CPU) |
 | Canvas | band | diffusion U-Net with key planes, experimental (GPU only) |
 
-The other models in the tables above (MidiCaps-only versions, the GRU, the first two
-diffusion versions) are kept as comparisons in the models-v2 release.
+The current [models-v3 release](https://github.com/Wade-Zhong05/tunesmith/releases/tag/models-v3)
+contains `cantabile.pt`, `grand.pt`, `chamber.pt`, `canvas.pt`, and `parser-lora.zip`.
+`pixi run download-models --all` installs these current models, the Qwen base model and
+the SoundFont. The other models in the tables above (MidiCaps-only versions, the GRU,
+the first two diffusion versions) remain in the historical
+[models-v2 archive](https://github.com/Wade-Zhong05/tunesmith/releases/tag/models-v2).
+Use `--with-training-runs` to additionally install archived models and logs for reproducing
+the comparisons; they are not offered or used as fallbacks by the app.
 
 **Parser** (1,500 test rows: 1,000 held-out MidiCaps captions, 500 template queries)
 

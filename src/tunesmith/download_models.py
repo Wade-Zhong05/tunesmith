@@ -4,6 +4,7 @@
 
 The manifest uses JSON-compatible YAML so this downloader needs only the standard
 library. Release packaging and downloader by OpenAI Codex, 2026-11-23.
+Named current-model release and optional archive support: OpenAI Codex, 2026-12-04.
 """
 
 from __future__ import annotations
@@ -127,11 +128,8 @@ def extract_archive(archive: Path, root: Path, asset: dict) -> None:
     print(f"Extracted and verified: {asset['target']}", flush=True)
 
 
-def download_models(root: Path = ROOT, *, base_url: str | None = None, with_training_runs: bool = False) -> None:
-    root = Path(root)
-    manifest_path = root / "configs" / "model_release.yaml"
-    with manifest_path.open(encoding="utf-8") as source:
-        manifest = json.load(source)
+def _download_manifest(root: Path, manifest: dict, *, base_url: str | None,
+                       with_training_runs: bool) -> None:
     base = (base_url or manifest["base_url"]).rstrip("/") + "/"
     if urllib.parse.urlsplit(base).scheme not in ("https", "http", "file"):
         raise ValueError("The base URL must use https://, http:// or file://")
@@ -155,6 +153,23 @@ def download_models(root: Path = ROOT, *, base_url: str | None = None, with_trai
             extract_archive(cache, root, asset)
         else:
             download_file(url, target, asset)
+
+
+def download_models(root: Path = ROOT, *, base_url: str | None = None, with_training_runs: bool = False) -> None:
+    """Install current models; include the historical release only when explicitly requested."""
+    root = Path(root)
+    with (root / "configs" / "model_release.yaml").open(encoding="utf-8") as source:
+        manifest = json.load(source)
+    manifests = [manifest]
+    if with_training_runs and manifest.get("archive_manifest"):
+        relative = relative_path(manifest["archive_manifest"])
+        archive_path = root.joinpath(*relative.parts)
+        if relative.parts[0] != "configs" or not archive_path.resolve().is_relative_to((root / "configs").resolve()):
+            raise ValueError("Archive manifests must stay inside configs/")
+        with archive_path.open(encoding="utf-8") as source:
+            manifests.append(json.load(source))
+    for release in manifests:
+        _download_manifest(root, release, base_url=base_url, with_training_runs=with_training_runs)
     print("Trained model files are ready. Restart the app to load them.", flush=True)
 
 
@@ -163,7 +178,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--with-parser-base", action="store_true", help="Also fetch Qwen from its original source")
     parser.add_argument("--with-soundfont", action="store_true", help="Also fetch the MuseScore General SoundFont")
     parser.add_argument("--all", action="store_true", help="Fetch models, the parser base and the SoundFont")
-    parser.add_argument("--with-training-runs", action="store_true", help="Also fetch training records and the comparison models of the PDMX study")
+    parser.add_argument("--with-training-runs", action="store_true", help="Also fetch historical comparison models and training records from the archive release")
     parser.add_argument("--base-url", help="Use an alternative release URL or a file:// mirror")
     args = parser.parse_args(argv)
     try:

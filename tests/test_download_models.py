@@ -120,6 +120,56 @@ def test_optional_training_records(tmp_path):
     assert (root / asset["target"]).is_file()
 
 
+def test_archive_is_opt_in_and_verified_files_skip_network(tmp_path, monkeypatch):
+    root, mirror, _, _ = make_release(tmp_path)
+    historical = b"historical-comparison"
+    (mirror / "legacy.pt").write_bytes(historical)
+    archive = {"tag": "archive", "base_url": mirror.as_uri() + "/", "assets": [
+        {"file": "legacy.pt", "target": "models/composer/legacy/best.pt", "optional": True,
+         **checksum(historical)}]}
+    (root / "configs/model_archive.yaml").write_text(json.dumps(archive))
+    path = root / "configs/model_release.yaml"
+    current = json.loads(path.read_text())
+    current["archive_manifest"] = "configs/model_archive.yaml"
+    path.write_text(json.dumps(current))
+    dm.download_models(root)
+    assert not (root / "models/composer/legacy/best.pt").exists()
+    dm.download_models(root, with_training_runs=True)
+    assert (root / "models/composer/legacy/best.pt").read_bytes() == historical
+    monkeypatch.setattr(dm.urllib.request, "urlopen", lambda *a, **kw: pytest.fail("Verified archives must skip HTTP"))
+    dm.download_models(root, with_training_runs=True)
+
+
+def test_archive_manifest_cannot_escape_configs(tmp_path):
+    root, _, _, _ = make_release(tmp_path)
+    path = root / "configs/model_release.yaml"
+    manifest = json.loads(path.read_text())
+    manifest["archive_manifest"] = "models/outside.json"
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="inside configs"):
+        dm.download_models(root, with_training_runs=True)
+
+
+def test_current_release_covers_only_named_app_models():
+    from tunesmith.paths import load_yaml
+
+    manifest = json.loads((dm.ROOT / "configs/model_release.yaml").read_text())
+    config = load_yaml("configs/app.yaml")
+    assert manifest["tag"] == "models-v3"
+    assert {a["file"] for a in manifest["assets"]} == {
+        "cantabile.pt", "grand.pt", "chamber.pt", "canvas.pt", "parser-lora.zip"}
+    targets = {a["target"] for a in manifest["assets"]}
+    for entries in config["models"].values():
+        for model in entries:
+            assert model["checkpoint"] in targets
+            assert model["id"] + ".pt" in {a["file"] for a in manifest["assets"]}
+    assert config["parser_adapter"] in targets
+    assert config["composer_checkpoint"] in targets and config["ensemble_checkpoint"] in targets
+    assert config["ensemble_checkpoint_cpu"] in targets
+    assert not config["fallback_checkpoint"]
+    assert all(path in targets for path in config["ensemble_fallback"])
+
+
 @pytest.mark.parametrize("flags,modules", [
     ([], []),
     (["--with-parser-base"], ["tunesmith.understand.download_base"]),

@@ -60,7 +60,7 @@ if errorlevel 1 (
 
 rem 3. Trained models
 set "NEED_MODELS="
-for %%f in ("models\composer\transformer-ref-pdmx\best.pt" "models\composer\ensemble-ref-pdmx\best.pt" "models\parser\lora-r16-v2\adapter_model.safetensors" "models\parser\base\Qwen2.5-0.5B-Instruct\model.safetensors" "models\soundfonts\MuseScore_General.sf3") do if not exist %%f set "NEED_MODELS=1"
+for %%f in ("models\composer\cantabile\best.pt" "models\composer\grand\best.pt" "models\composer\chamber\best.pt" "models\diffusion\canvas\best.pt" "models\parser\qwen-lora\adapter_model.safetensors" "models\parser\base\Qwen2.5-0.5B-Instruct\model.safetensors" "models\soundfonts\MuseScore_General.sf3") do if not exist %%f set "NEED_MODELS=1"
 if defined NEED_MODELS (
     echo [3/4] Downloading the trained models, about 2 GB. This only happens once ...
     pixi run -e %PIXI_ENV% download-models --all

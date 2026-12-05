@@ -1,7 +1,3 @@
-# Attribution
-
-<!-- AI attribution: OpenAI Codex, 2026-11-28 (PDMX audit additions). -->
-
 ## Student contribution and project direction
 
 I, Feiyang Zhong, led the project design and the experimental decision-making. I chose
@@ -155,6 +151,7 @@ contributions from both agents; file-level comments provide further context wher
 | Repository setup and `.gitignore` | | Codex, 2026-11-10 |
 | GRU training run | `models/composer/gru-base` | Codex, 2026-11-10 |
 | Model release, download script, missing-model notice | `download_models.py`, `configs/model_release.yaml`, `tests/test_download_models.py`, `src/web/` | Codex, 2026-11-23 |
+| Packaging the author's selected current models as models-v3, using their app names; separate historical archive downloads, configuration and release checks | `configs/model_release.yaml`, `configs/model_archive.yaml`, `configs/app.yaml`, `download_models.py`, `tests/test_download_models.py`, `start_tunesmith.bat`, model documentation | OpenAI Codex, 2026-12-04, following the author's release-scope and naming decision |
 | Implementation of the PDMX v6 audit and selective MusicXML extraction | `data/pdmx.py`, `tests/test_pdmx.py` | OpenAI Codex, 2026-11-28 |
 | Code for MusicXML conversion, score filtering, replay mixing, checkpoint initialization, interval metrics, and tests | `data/prepare_pdmx.py`, `train/train_composer.py`, `eval/metrics.py`, `configs/composer_*_pdmx.yaml`, `tests/test_pdmx_training.py`, `tests/test_harsh_intervals.py`, dependency manifests | OpenAI Codex, 2026-11-28 |
 | Code generating paired before/after/real listening pages | `eval/listening.py`, `tests/test_listening_compare.py` | OpenAI Codex, 2026-11-28 |

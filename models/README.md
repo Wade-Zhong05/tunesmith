@@ -1,35 +1,47 @@
 # Models
 
-The trained weights are too large for git (100–350 MB each). They are published as the
-[models-v2 GitHub release](https://github.com/Wade-Zhong05/tunesmith/releases/tag/models-v2)
-and installed into this folder, which git ignores except for this file:
+The [models-v3 release](https://github.com/Wade-Zhong05/tunesmith/releases/tag/models-v3)
+contains only the models currently used by the app. Release assets and installation
+folders use their app names. The weights are excluded from git; download them with:
 
 ```bash
-pixi run download-models --all                 # the app's models, Qwen base model, SoundFont
-pixi run download-models --with-training-runs  # plus the comparison models and training logs
+pixi run download-models --all
 ```
 
-Every file is checked against the SHA-256 hashes in `configs/model_release.yaml`.
+Every asset and extracted adapter file is verified against SHA-256 hashes in
+`configs/model_release.yaml`.
 
-| Path | Model | Name in the app |
+| Asset | Installed path | Role |
 |---|---|---|
-| `composer/transformer-ref-pdmx/` | 26.0M melody Transformer, MidiCaps then PDMX | Cantabile |
-| `composer/transformer-ref/` | 26.0M melody Transformer, MidiCaps only | comparison |
-| `composer/gru-base/` | 24.4M melody GRU baseline | comparison |
-| `composer/ensemble-medium-pdmx/` | 87M band Transformer, MidiCaps then PDMX | Grand (default on a GPU) |
-| `composer/ensemble-ref-pdmx/` | 26.5M band Transformer, MidiCaps then PDMX | Chamber (default on a CPU) |
-| `composer/ensemble-ref/` | 26.5M band Transformer, MidiCaps only | comparison |
-| `diffusion/ensemble-unet-key/` | 28.0M diffusion U-Net with coordinate and key inputs | Canvas (experimental, GPU only) |
-| `diffusion/ensemble-unet-coord/` | 28.0M diffusion U-Net with coordinate inputs | comparison (optional) |
-| `composer/ensemble-medium/`, `composer/ensemble-large-pdmx/`, `composer/ensemble-ref-pdmx-scratch/`, `diffusion/ensemble-unet/` | comparison models of the PDMX study (optional) | comparison |
-| `baselines/` | bigram baselines | — |
-| `parser/lora-r16-v2/` | LoRA adapter for Qwen2.5-0.5B-Instruct | — |
-| `parser/base/`, `soundfonts/` | Qwen2.5-0.5B-Instruct and the MuseScore General SoundFont, from their original sources | — |
-| `training-runs/` | config, loss log and curves of every training run (optional) | — |
+| `cantabile.pt` | `composer/cantabile/best.pt` | 26.0M melody Transformer, MidiCaps then PDMX |
+| `grand.pt` | `composer/grand/best.pt` | 87M band Transformer, default on a GPU |
+| `chamber.pt` | `composer/chamber/best.pt` | 26.5M band Transformer, default on a CPU |
+| `canvas.pt` | `diffusion/canvas/best.pt` | 28M diffusion U-Net with key inputs, experimental and GPU only |
+| `parser-lora.zip` | `parser/qwen-lora/` | Rank-16 LoRA adapter and tokenizer for Qwen2.5-0.5B-Instruct |
 
-Model configurations are in [`configs/`](../configs) (`composer_*.yaml`,
-`diffusion_*.yaml`, `parser_lora.yaml`). Loading code: `load_checkpoint` in
-`src/tunesmith/model/__init__.py` for the Transformer and GRU composers,
-`DiffusionComposer.load` in `src/tunesmith/diffusion/composer.py`, and
-`src/tunesmith/understand/lm_parser.py` for the parser. `configs/app.yaml` decides which
-models the app offers.
+The Qwen base model goes in `parser/base/`, and the MuseScore General SoundFont goes in
+`soundfonts/`. `--all` obtains both from their original sources. The models-v3 assets
+are the same verified trained weights used by the current app, packaged with clear
+names; this release does not retrain them.
+
+## Historical comparisons
+
+The [models-v2 archive](https://github.com/Wade-Zhong05/tunesmith/releases/tag/models-v2)
+retains the MidiCaps-only composers, GRU, bigram baselines, scratch controls, earlier
+diffusion versions and historical training records. These are used to reproduce the
+README comparisons; they are not app choices or app fallbacks.
+
+```bash
+pixi run download-models --with-training-runs
+```
+
+This command installs the current models and the archive described by
+`configs/model_archive.yaml`. Archived checkpoints retain their original training
+folder names, such as `composer/transformer-ref/`, `composer/ensemble-ref-pdmx/`,
+`diffusion/ensemble-unet-coord/`, and `training-runs/`, so existing evaluation and
+listening commands continue to work. Old installations can retain those files;
+`configs/app.yaml` selects only the named current models.
+
+Model configurations are in [`configs/`](../configs). Loading code is in
+`src/tunesmith/model/__init__.py`, `src/tunesmith/diffusion/composer.py`, and
+`src/tunesmith/understand/lm_parser.py`.

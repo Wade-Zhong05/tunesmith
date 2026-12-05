@@ -21,15 +21,15 @@ in `pyproject.toml` with `python -m`.
 pixi run download-models --all
 ```
 
-This downloads the `models-v2` GitHub release (the melody and band composers
-fine-tuned on PDMX, the 87M band model, the diffusion model with key planes, the
-MidiCaps-only composers, the GRU, bigram baselines and the LoRA adapter), plus the
+This downloads the `models-v3` GitHub release: Cantabile, Grand, Chamber, Canvas and
+the parser LoRA adapter, using the same names as the app. It also downloads the
 Qwen2.5-0.5B base model and the MuseScore SoundFont from their original sources.
 Every file is checked against the SHA-256 hashes in `configs/model_release.yaml`,
 and a second run skips files that are already correct.
 Other options: `--with-parser-base` and `--with-soundfont` (both included in `--all`),
-`--with-training-runs` for logs, loss curves and the comparison models of the PDMX
-study, `--base-url` for a mirror.
+`--with-training-runs` additionally installs logs, loss curves and the historical
+comparison models from `models-v2` using `configs/model_archive.yaml`;
+`--base-url` selects a mirror. The default download contains only the current app models.
 
 Without the models the app still starts, but it shows a notice and composes with a random
 baseline.
@@ -77,7 +77,7 @@ pixi run -e cuda train-composer --config configs/composer_transformer.yaml   # m
 pixi run -e cuda train-composer --config configs/composer_gru.yaml           # GRU baseline, 5 h
 pixi run -e cuda train-ensemble                                                 # band Transformer, 6.5 h
 pixi run -e cuda train-diffusion                                                # diffusion U-Net, 4.7 h
-pixi run -e cuda train-parser --out-dir models/parser/lora-r16-v2               # LoRA parser, 2.6 h
+pixi run -e cuda train-parser --out-dir models/parser/qwen-lora                 # LoRA parser, 2.6 h
 ```
 
 Add `--resume` to continue a run from its `last.pt`. On Duke CS OnDemand, start
