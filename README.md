@@ -53,7 +53,7 @@ Training and evaluation are covered in [SETUP.md](SETUP.md).
 ## Video Links
 
 - [Demo video (4 min 12 sec)](videos/demo.mp4)
-- Technical walkthrough (5–10 min): `videos/walkthrough.mp4` (not recorded yet)
+- [Technical walkthrough (9 min 45 sec)](videos/walkthrough.mp4)
 
 ## Evaluation
 
